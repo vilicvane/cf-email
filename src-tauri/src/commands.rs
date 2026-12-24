@@ -1,0 +1,451 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use cf_email_core::cloudflare::sending::MAX_MESSAGE_BYTES;
+use cf_email_core::cloudflare::types::{
+    AccountDiscovery, AttachmentDisposition, AttachmentInput, EmailAddress, RoutedEmail,
+    RoutedEmailsResponse, SendEmailRequest, SendEmailResult, ZoneRef,
+};
+use cf_email_core::reply::{ReplyPreset, build_reply_preset};
+use cf_email_core::{AppConfig, CloudflareClient, SentMailRecord};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::AppState;
+use crate::secrets::{TokenStorageBackend, TokenStore};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BootstrapState {
+    pub has_token: bool,
+    pub token_hint: Option<String>,
+    pub token_storage: TokenStorageBackend,
+    pub config: AppConfig,
+    pub sent_history: Vec<SentMailRecord>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveSettingsInput {
+    pub api_token: Option<String>,
+    pub clear_token: Option<bool>,
+    pub account_id_override: Option<String>,
+    pub default_sender_name: Option<String>,
+    pub default_from_address: Option<String>,
+    pub enabled_zone_ids: Vec<String>,
+    pub default_days: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReadFileAttachmentResult {
+    pub filename: String,
+    pub mime_type: String,
+    pub size_bytes: usize,
+    pub data_base64: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SendMailCommandInput {
+    pub account_id: Option<String>,
+    pub from: EmailAddress,
+    pub to: Vec<EmailAddress>,
+
+    #[serde(default)]
+    pub cc: Vec<EmailAddress>,
+
+    #[serde(default)]
+    pub bcc: Vec<EmailAddress>,
+
+    #[serde(default)]
+    pub reply_to: Option<EmailAddress>,
+
+    pub subject: String,
+    pub markdown: String,
+
+    #[serde(default)]
+    pub text: Option<String>,
+
+    #[serde(default)]
+    pub html: Option<String>,
+
+    #[serde(default)]
+    pub attachments: Vec<AttachmentInput>,
+
+    #[serde(default)]
+    pub in_reply_to: Option<String>,
+
+    #[serde(default)]
+    pub references: Vec<String>,
+
+    #[serde(default)]
+    pub extra_headers: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SendMailCommandOutput {
+    pub result: SendEmailResult,
+    pub record: SentMailRecord,
+}
+
+fn build_bootstrap_state(state: &AppState) -> Result<BootstrapState, String> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "Internal lock poisoned".to_string())?;
+
+    let (token, token_storage) = state.token_store.get_token()?;
+    let has_token = token.is_some();
+    let token_hint = token.as_deref().map(TokenStore::format_hint);
+
+    let config = state
+        .config_store
+        .load()
+        .map_err(|e| format!("Failed to load config: {e}"))?;
+
+    let sent_history = state
+        .history_store
+        .list()
+        .map_err(|e| format!("Failed to load sent history: {e}"))?;
+
+    Ok(BootstrapState {
+        has_token,
+        token_hint,
+        token_storage,
+        config,
+        sent_history,
+    })
+}
+
+fn require_token(state: &AppState, override_token: Option<String>) -> Result<String, String> {
+    if let Some(token) = override_token.filter(|t| !t.trim().is_empty()) {
+        return Ok(token);
+    }
+
+    let (stored, _) = state.token_store.get_token()?;
+
+    stored.ok_or_else(|| "请先在设置中配置 Cloudflare API Token".to_string())
+}
+
+fn clean_optional(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+#[tauri::command]
+pub fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState, String> {
+    build_bootstrap_state(&state)
+}
+
+#[tauri::command]
+pub fn save_settings(
+    state: State<'_, AppState>,
+    input: SaveSettingsInput,
+) -> Result<BootstrapState, String> {
+    {
+        let _guard = state
+            .io_lock
+            .lock()
+            .map_err(|_| "Internal lock poisoned".to_string())?;
+
+        if input.clear_token.unwrap_or(false) {
+            state.token_store.clear_token()?;
+        } else if let Some(token) = input.api_token.as_deref().filter(|t| !t.trim().is_empty()) {
+            state.token_store.set_token(token)?;
+        }
+
+        let mut config = state
+            .config_store
+            .load()
+            .map_err(|e| format!("Failed to load config: {e}"))?;
+
+        config.account_id_override = clean_optional(input.account_id_override);
+        config.default_sender_name = clean_optional(input.default_sender_name);
+        config.default_from_address = clean_optional(input.default_from_address);
+        config.enabled_zone_ids = input.enabled_zone_ids;
+        config.default_days = input.default_days.clamp(1, 31);
+
+        state
+            .config_store
+            .save(&config)
+            .map_err(|e| format!("Failed to save config: {e}"))?;
+    }
+
+    build_bootstrap_state(&state)
+}
+
+#[tauri::command]
+pub async fn sync_cloudflare_account(
+    state: State<'_, AppState>,
+    token_override: Option<String>,
+) -> Result<AccountDiscovery, String> {
+    let persist_cache = token_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .is_none();
+
+    let token = require_token(&state, token_override)?;
+    let client = CloudflareClient::new(&token).map_err(|e| e.to_string())?;
+    let discovery = client
+        .discover_account()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if persist_cache {
+        let _guard = state
+            .io_lock
+            .lock()
+            .map_err(|_| "Internal lock poisoned".to_string())?;
+
+        let mut config = state
+            .config_store
+            .load()
+            .map_err(|e| format!("Failed to load config: {e}"))?;
+
+        config.cached_discovery = Some(discovery.clone());
+
+        state
+            .config_store
+            .save(&config)
+            .map_err(|e| format!("Failed to persist account cache: {e}"))?;
+    }
+
+    Ok(discovery)
+}
+
+#[tauri::command]
+pub async fn fetch_routed_emails(
+    state: State<'_, AppState>,
+    days: u32,
+    zone_ids: Option<Vec<String>>,
+    limit_per_zone: Option<u32>,
+) -> Result<RoutedEmailsResponse, String> {
+    let token = require_token(&state, None)?;
+    let client = CloudflareClient::new(&token).map_err(|e| e.to_string())?;
+
+    let mut config = {
+        let _guard = state
+            .io_lock
+            .lock()
+            .map_err(|_| "Internal lock poisoned".to_string())?;
+
+        state
+            .config_store
+            .load()
+            .map_err(|e| format!("Failed to load config: {e}"))?
+    };
+
+    let discovery = match config.cached_discovery.clone() {
+        Some(cached) if !cached.zones.is_empty() => cached,
+        _ => {
+            let fresh = client
+                .discover_account()
+                .await
+                .map_err(|e| e.to_string())?;
+
+            config.cached_discovery = Some(fresh.clone());
+
+            let _guard = state
+                .io_lock
+                .lock()
+                .map_err(|_| "Internal lock poisoned".to_string())?;
+
+            let _ = state.config_store.save(&config);
+
+            fresh
+        }
+    };
+
+    let filter_ids = zone_ids
+        .filter(|ids| !ids.is_empty())
+        .unwrap_or_else(|| config.enabled_zone_ids.clone());
+
+    let target_zones: Vec<ZoneRef> = discovery
+        .zones
+        .iter()
+        .filter(|z| filter_ids.is_empty() || filter_ids.contains(&z.zone.id))
+        .map(|z| ZoneRef {
+            id: z.zone.id.clone(),
+            name: z.zone.name.clone(),
+        })
+        .collect();
+
+    if target_zones.is_empty() {
+        return Ok(RoutedEmailsResponse {
+            emails: Vec::new(),
+            warnings: vec![
+                "未发现可用 Cloudflare Zone，请确认 API Token 具备 Zone:Read 权限".to_string(),
+            ],
+        });
+    }
+
+    client
+        .list_recent_routed_emails(&target_zones, days, limit_per_zone.unwrap_or(100))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn build_reply_from_routed(email: RoutedEmail) -> ReplyPreset {
+    build_reply_preset(&email)
+}
+
+#[tauri::command]
+pub fn read_attachment_file(path: String) -> Result<ReadFileAttachmentResult, String> {
+    let file_path = Path::new(&path);
+
+    let metadata = fs::metadata(file_path)
+        .map_err(|e| format!("无法读取文件信息 '{}': {e}", file_path.display()))?;
+
+    let size_bytes = metadata.len() as usize;
+
+    // Base64 expands data by ~33%; fail fast before reading huge files into memory.
+    if size_bytes > MAX_MESSAGE_BYTES {
+        return Err(format!(
+            "文件体积 ({:.2} MiB) 超过 Cloudflare 25 MiB 邮件上限",
+            size_bytes as f64 / (1024.0 * 1024.0)
+        ));
+    }
+
+    let bytes = fs::read(file_path)
+        .map_err(|e| format!("无法读取文件 '{}': {e}", file_path.display()))?;
+
+    let filename = file_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "attachment".to_string());
+
+    let mime_type = mime_guess::from_path(file_path)
+        .first_or_octet_stream()
+        .essence_str()
+        .to_string();
+
+    let data_base64 = BASE64_STANDARD.encode(&bytes);
+
+    Ok(ReadFileAttachmentResult {
+        filename,
+        mime_type,
+        size_bytes: bytes.len(),
+        data_base64,
+    })
+}
+
+#[tauri::command]
+pub async fn send_email(
+    state: State<'_, AppState>,
+    input: SendMailCommandInput,
+) -> Result<SendMailCommandOutput, String> {
+    let token = require_token(&state, None)?;
+
+    let account_id = {
+        let _guard = state
+            .io_lock
+            .lock()
+            .map_err(|_| "Internal lock poisoned".to_string())?;
+
+        let config = state
+            .config_store
+            .load()
+            .map_err(|e| format!("Failed to load config: {e}"))?;
+
+        clean_optional(input.account_id)
+            .or_else(|| config.effective_account_id())
+            .ok_or_else(|| {
+                "缺少 Cloudflare Account ID，请先在设置中测试同步或手动填写 Account ID".to_string()
+            })?
+    };
+
+    let attachment_names: Vec<String> = input
+        .attachments
+        .iter()
+        .filter(|a| a.disposition == AttachmentDisposition::Attachment)
+        .map(|a| a.filename.clone())
+        .collect();
+
+    let inline_image_count = input
+        .attachments
+        .iter()
+        .filter(|a| a.disposition == AttachmentDisposition::Inline)
+        .count();
+
+    let req = SendEmailRequest {
+        account_id,
+        from: input.from.clone(),
+        to: input.to.clone(),
+        cc: input.cc.clone(),
+        bcc: input.bcc.clone(),
+        reply_to: input.reply_to.clone(),
+        subject: input.subject.clone(),
+        text: input.text.clone(),
+        html: input.html.clone(),
+        attachments: input.attachments,
+        in_reply_to: input.in_reply_to.clone(),
+        references: input.references.clone(),
+        extra_headers: input.extra_headers,
+    };
+
+    let client = CloudflareClient::new(&token).map_err(|e| e.to_string())?;
+    let result = client.send_email(&req).await.map_err(|e| e.to_string())?;
+
+    let record = SentMailRecord::new(
+        input.from,
+        input.to,
+        input.cc,
+        input.bcc,
+        input.reply_to,
+        input.subject,
+        input.markdown,
+        input.html,
+        attachment_names,
+        inline_image_count,
+        input.in_reply_to,
+        input.references,
+        result.clone(),
+    );
+
+    {
+        let _guard = state
+            .io_lock
+            .lock()
+            .map_err(|_| "Internal lock poisoned".to_string())?;
+
+        state
+            .history_store
+            .append(record.clone())
+            .map_err(|e| format!("邮件已发出，但保存本地历史失败: {e}"))?;
+    }
+
+    Ok(SendMailCommandOutput { result, record })
+}
+
+#[tauri::command]
+pub fn list_sent_history(state: State<'_, AppState>) -> Result<Vec<SentMailRecord>, String> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "Internal lock poisoned".to_string())?;
+
+    state
+        .history_store
+        .list()
+        .map_err(|e| format!("Failed to load sent history: {e}"))
+}
+
+#[tauri::command]
+pub fn delete_sent_record(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<SentMailRecord>, String> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "Internal lock poisoned".to_string())?;
+
+    state
+        .history_store
+        .delete(&id)
+        .map_err(|e| format!("Failed to delete sent record: {e}"))
+}
