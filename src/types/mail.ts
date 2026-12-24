@@ -190,7 +190,7 @@ export interface DraftInlineImage {
 }
 
 export interface ReplyContext {
-  sourceLabel: string;
+  sourceKind: 'routed' | 'sent';
   originalFrom: string;
   originalTo: string;
   originalSubject: string;

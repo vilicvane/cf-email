@@ -7,6 +7,7 @@ import { RoutedList, routedEmailKey } from './components/RoutedList';
 import { SentList } from './components/SentList';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
+import { useI18n } from './i18n';
 import { formatAddress } from './lib/format';
 import {
   buildReplyFromRouted,
@@ -50,6 +51,7 @@ function createEmptyDraft(config: AppConfig | null): ComposeDraft {
 }
 
 export function App() {
+  const { t } = useI18n();
   const inTauri = isTauriRuntime();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('routed');
@@ -191,10 +193,10 @@ export function App() {
         inReplyTo: preset.in_reply_to ?? '',
         references: preset.references,
         replyContext: {
-          sourceLabel: '回复路由邮件',
-          originalFrom: email.from || '(未知)',
+          sourceKind: 'routed',
+          originalFrom: email.from || t('unknownValue'),
           originalTo: email.to || email.zone_name,
-          originalSubject: email.subject || '(无主题)',
+          originalSubject: email.subject || t('noSubject'),
           originalDatetime: email.datetime,
         },
         attachments: [],
@@ -203,7 +205,7 @@ export function App() {
 
       setActiveTab('compose');
     },
-    [config.default_from_address, config.default_sender_name],
+    [config.default_from_address, config.default_sender_name, t],
   );
 
   const handleNewCompose = useCallback(() => {
@@ -325,7 +327,7 @@ export function App() {
       inReplyTo: record.result.message_id,
       references: nextRefs,
       replyContext: {
-        sourceLabel: '同线程跟进已发邮件',
+        sourceKind: 'sent',
         originalFrom: record.from.address,
         originalTo: record.to.map((r) => r.address).join(', '),
         originalSubject: record.subject,
@@ -372,11 +374,9 @@ export function App() {
           <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
             <Terminal className="h-5 w-5" />
           </div>
-          <h1 className="text-base font-semibold text-stone-900">
-            请通过 Tauri 桌面端启动 CF Email
-          </h1>
+          <h1 className="text-base font-semibold text-stone-900">{t('nonTauriTitle')}</h1>
           <p className="mt-2 text-xs leading-relaxed text-stone-500">
-            当前页面运行在普通浏览器环境中，无法访问本机钥匙串与 Rust Cloudflare API 客户端。请在项目目录执行：
+            {t('nonTauriBody')}
           </p>
           <pre className="mt-3 rounded-lg bg-stone-100 px-3 py-2 font-mono text-xs text-stone-800">
             pnpm tauri dev

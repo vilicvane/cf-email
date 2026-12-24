@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { useI18n } from '../i18n';
 import {
   MAX_MESSAGE_BYTES,
   estimatePayloadBytes,
@@ -78,6 +79,7 @@ export function Composer({
   onSend,
   onOpenSettings,
 }: ComposerProps) {
+  const { locale, t } = useI18n();
   const [viewMode, setViewMode] = useState<EditorViewMode>('split');
   const [showCcBcc, setShowCcBcc] = useState(
     Boolean(draft.ccText || draft.bccText || draft.replyToText),
@@ -144,8 +146,8 @@ export function Composer({
       }
     }
 
-    return `域名 ${domain} 未在已启用的 Email Sending 子域列表中检测到（如已配置可忽略）`;
-  }, [draft.fromAddress, sendingDomains]);
+    return t('fromDomainWarn', { domain });
+  }, [draft.fromAddress, sendingDomains, t]);
 
   const referencedCids = useMemo(
     () => extractReferencedContentIds(draft.markdown),
@@ -163,17 +165,17 @@ export function Composer({
   );
 
   const plainText = useMemo(
-    () => markdownToPlainText(draft.markdown),
-    [draft.markdown],
+    () => markdownToPlainText(draft.markdown, locale),
+    [draft.markdown, locale],
   );
 
   const previewHtml = useMemo(() => {
-    const raw = renderMarkdownToPreviewHtml(draft.markdown, draft.inlineImages);
+    const raw = renderMarkdownToPreviewHtml(draft.markdown, draft.inlineImages, locale);
 
     return DOMPurify.sanitize(raw, {
       ADD_ATTR: ['target', 'rel'],
     });
-  }, [draft.markdown, draft.inlineImages]);
+  }, [draft.markdown, draft.inlineImages, locale]);
 
   const estimatedBytes = useMemo(
     () =>
@@ -190,7 +192,10 @@ export function Composer({
   const sizePercent = Math.min(100, Math.round((estimatedBytes / MAX_MESSAGE_BYTES) * 100));
   const isOverSize = estimatedBytes > MAX_MESSAGE_BYTES;
 
-  const insertAtCursor = (snippet: string, wrapSelection?: { prefix: string; suffix: string; placeholder: string }) => {
+  const insertAtCursor = (
+    snippet: string,
+    wrapSelection?: { prefix: string; suffix: string; placeholder: string },
+  ) => {
     const el = textareaRef.current;
 
     if (!el) {
@@ -305,7 +310,11 @@ export function Composer({
 
     if (isTauriRuntime()) {
       try {
-        const picked = await pickFilesNative({ multiple: true, imagesOnly: true });
+        const picked = await pickFilesNative({
+          multiple: true,
+          imagesOnly: true,
+          imageFilterLabel: t('imageFileFilterName'),
+        });
         addInlineImagesFromResults(picked);
       } catch (err) {
         setLocalError(err instanceof Error ? err.message : String(err));
@@ -316,10 +325,7 @@ export function Composer({
     inlineImageInputRef.current?.click();
   };
 
-  const handleBrowserFileInput = async (
-    files: FileList | null,
-    asInline: boolean,
-  ) => {
+  const handleBrowserFileInput = async (files: FileList | null, asInline: boolean) => {
     if (!files || files.length === 0) {
       return;
     }
@@ -437,7 +443,7 @@ export function Composer({
     const fromAddress = draft.fromAddress.trim();
 
     if (!isValidEmailFormat(fromAddress)) {
-      setLocalError('请输入有效的发件人邮箱地址（From）');
+      setLocalError(t('errInvalidFrom'));
       return;
     }
 
@@ -446,13 +452,13 @@ export function Composer({
     const bcc = parseAddressList(draft.bccText);
 
     if (to.length + cc.length + bcc.length === 0) {
-      setLocalError('请至少填写一位收件人（To / Cc / Bcc）');
+      setLocalError(t('errMissingRecipient'));
       return;
     }
 
     for (const addr of [...to, ...cc, ...bcc]) {
       if (!isValidEmailFormat(addr.address)) {
-        setLocalError(`收件人邮箱格式无效：${addr.address}`);
+        setLocalError(t('errInvalidRecipient', { address: addr.address }));
         return;
       }
     }
@@ -462,22 +468,22 @@ export function Composer({
       : null;
 
     if (replyTo && !isValidEmailFormat(replyTo.address)) {
-      setLocalError(`Reply-To 邮箱格式无效：${replyTo.address}`);
+      setLocalError(t('errInvalidReplyTo', { address: replyTo.address }));
       return;
     }
 
     if (!draft.subject.trim()) {
-      setLocalError('请填写邮件主题');
+      setLocalError(t('errMissingSubject'));
       return;
     }
 
     if (!draft.markdown.trim()) {
-      setLocalError('请填写邮件正文');
+      setLocalError(t('errMissingBody'));
       return;
     }
 
     if (isOverSize) {
-      setLocalError('邮件及附件总体积超过 Cloudflare 25 MiB 上限，请精简附件或图片');
+      setLocalError(t('errOverSize'));
       return;
     }
 
@@ -526,6 +532,12 @@ export function Composer({
 
   const activeError = localError || sendError;
 
+  const replyLabel = draft.replyContext
+    ? draft.replyContext.sourceKind === 'routed'
+      ? t('replyFromRoutedLabel')
+      : t('followUpSentLabel')
+    : t('replyModeFallback');
+
   return (
     <main
       className="flex h-full flex-1 flex-col overflow-hidden bg-white"
@@ -558,9 +570,7 @@ export function Composer({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2 text-orange-950">
               <Reply className="h-3.5 w-3.5 shrink-0 text-orange-600" />
-              <span className="font-medium">
-                {draft.replyContext ? draft.replyContext.sourceLabel : '线程回复模式'}
-              </span>
+              <span className="font-medium">{replyLabel}</span>
               {draft.replyContext && (
                 <span className="truncate text-orange-800/80">
                   {draft.replyContext.originalFrom} → {draft.replyContext.originalTo}
@@ -579,7 +589,7 @@ export function Composer({
                 onClick={() => setShowThreadHeaders((v) => !v)}
                 className="cursor-pointer text-[11px] font-medium text-orange-700 hover:underline"
               >
-                {showThreadHeaders ? '收起线程头' : '编辑线程头'}
+                {showThreadHeaders ? t('hideThreadHeaders') : t('editThreadHeaders')}
               </button>
               <button
                 type="button"
@@ -592,7 +602,7 @@ export function Composer({
                   }))
                 }
                 className="cursor-pointer rounded p-0.5 text-orange-700 hover:bg-orange-200/50"
-                title="取消回复线程关联"
+                title={t('clearThreadTitle')}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -617,7 +627,7 @@ export function Composer({
               </label>
               <label className="block">
                 <span className="mb-0.5 block text-[10px] font-medium text-orange-900">
-                  References（空格分隔）
+                  {t('referencesLabel')}
                 </span>
                 <input
                   type="text"
@@ -642,7 +652,9 @@ export function Composer({
 
       <div className="divide-y divide-stone-100 border-b border-stone-200 px-5 text-sm">
         <div className="flex flex-wrap items-center gap-2 py-2">
-          <label className="w-16 shrink-0 text-xs font-medium text-stone-400">发件人</label>
+          <label className="w-16 shrink-0 text-xs font-medium text-stone-400">
+            {t('fieldFrom')}
+          </label>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <input
               type="email"
@@ -651,7 +663,7 @@ export function Composer({
               onChange={(e) =>
                 onChangeDraft((prev) => ({ ...prev, fromAddress: e.target.value }))
               }
-              placeholder="选择或输入已配置的 Cloudflare 域名邮箱"
+              placeholder={t('fromPlaceholder')}
               className="min-w-[220px] flex-1 font-mono text-xs text-stone-900 placeholder:font-sans placeholder:text-stone-400 focus:outline-none"
             />
             <datalist id="cf-from-addresses">
@@ -666,8 +678,8 @@ export function Composer({
               onChange={(e) =>
                 onChangeDraft((prev) => ({ ...prev, fromName: e.target.value }))
               }
-              placeholder="发件昵称（可选）"
-              className="w-40 rounded-md border border-stone-200/80 bg-stone-50/70 px-2 py-1 text-xs text-stone-800 placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:outline-none"
+              placeholder={t('fromNamePlaceholder')}
+              className="w-44 rounded-md border border-stone-200/80 bg-stone-50/70 px-2 py-1 text-xs text-stone-800 placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:outline-none"
             />
           </div>
         </div>
@@ -680,14 +692,16 @@ export function Composer({
         )}
 
         <div className="flex items-center gap-2 py-2">
-          <label className="w-16 shrink-0 text-xs font-medium text-stone-400">收件人</label>
+          <label className="w-16 shrink-0 text-xs font-medium text-stone-400">
+            {t('fieldTo')}
+          </label>
           <input
             type="text"
             value={draft.toText}
             onChange={(e) =>
               onChangeDraft((prev) => ({ ...prev, toText: e.target.value }))
             }
-            placeholder="alice@example.com, Bob <bob@example.org>"
+            placeholder={t('toPlaceholder')}
             className="min-w-0 flex-1 text-xs text-stone-900 placeholder:text-stone-400 focus:outline-none"
           />
           <button
@@ -695,7 +709,7 @@ export function Composer({
             onClick={() => setShowCcBcc((v) => !v)}
             className="shrink-0 cursor-pointer rounded px-2 py-0.5 text-[11px] text-stone-500 hover:bg-stone-100 hover:text-stone-800"
           >
-            {showCcBcc ? '收起抄送' : 'Cc / Bcc / Reply-To'}
+            {showCcBcc ? t('hideCcBcc') : t('showCcBcc')}
           </button>
           {!draft.inReplyTo && (
             <button
@@ -703,7 +717,7 @@ export function Composer({
               onClick={() => setShowThreadHeaders((v) => !v)}
               className="shrink-0 cursor-pointer rounded px-2 py-0.5 text-[11px] text-stone-500 hover:bg-stone-100 hover:text-stone-800"
             >
-              手动线程头
+              {t('manualThreadHeaders')}
             </button>
           )}
         </div>
@@ -719,7 +733,7 @@ export function Composer({
               onChange={(e) =>
                 onChangeDraft((prev) => ({ ...prev, inReplyTo: e.target.value }))
               }
-              placeholder="可选：填写原邮件 Message-ID，例如 <abc@example.com>"
+              placeholder={t('inReplyToPlaceholder')}
               className="min-w-0 flex-1 font-mono text-xs text-stone-800 placeholder:font-sans placeholder:text-stone-400 focus:outline-none"
             />
           </div>
@@ -728,34 +742,38 @@ export function Composer({
         {showCcBcc && (
           <>
             <div className="flex items-center gap-2 py-2">
-              <label className="w-16 shrink-0 text-xs font-medium text-stone-400">抄送 Cc</label>
+              <label className="w-16 shrink-0 text-xs font-medium text-stone-400">
+                {t('fieldCc')}
+              </label>
               <input
                 type="text"
                 value={draft.ccText}
                 onChange={(e) =>
                   onChangeDraft((prev) => ({ ...prev, ccText: e.target.value }))
                 }
-                placeholder="多个地址用逗号分隔"
-                className="min-w-0 flex-1 text-xs text-stone-900 placeholder:text-stone-400 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 py-2">
-              <label className="w-16 shrink-0 text-xs font-medium text-stone-400">密送 Bcc</label>
-              <input
-                type="text"
-                value={draft.bccText}
-                onChange={(e) =>
-                  onChangeDraft((prev) => ({ ...prev, bccText: e.target.value }))
-                }
-                placeholder="多个地址用逗号分隔"
+                placeholder={t('multiAddrPlaceholder')}
                 className="min-w-0 flex-1 text-xs text-stone-900 placeholder:text-stone-400 focus:outline-none"
               />
             </div>
 
             <div className="flex items-center gap-2 py-2">
               <label className="w-16 shrink-0 text-xs font-medium text-stone-400">
-                Reply-To
+                {t('fieldBcc')}
+              </label>
+              <input
+                type="text"
+                value={draft.bccText}
+                onChange={(e) =>
+                  onChangeDraft((prev) => ({ ...prev, bccText: e.target.value }))
+                }
+                placeholder={t('multiAddrPlaceholder')}
+                className="min-w-0 flex-1 text-xs text-stone-900 placeholder:text-stone-400 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 py-2">
+              <label className="w-16 shrink-0 text-xs font-medium text-stone-400">
+                {t('fieldReplyTo')}
               </label>
               <input
                 type="text"
@@ -763,7 +781,7 @@ export function Composer({
                 onChange={(e) =>
                   onChangeDraft((prev) => ({ ...prev, replyToText: e.target.value }))
                 }
-                placeholder="留空则默认回复到发件人地址"
+                placeholder={t('replyToPlaceholder')}
                 className="min-w-0 flex-1 text-xs text-stone-900 placeholder:text-stone-400 focus:outline-none"
               />
             </div>
@@ -771,14 +789,16 @@ export function Composer({
         )}
 
         <div className="flex items-center gap-2 py-2.5">
-          <label className="w-16 shrink-0 text-xs font-medium text-stone-400">主题</label>
+          <label className="w-16 shrink-0 text-xs font-medium text-stone-400">
+            {t('fieldSubject')}
+          </label>
           <input
             type="text"
             value={draft.subject}
             onChange={(e) =>
               onChangeDraft((prev) => ({ ...prev, subject: e.target.value }))
             }
-            placeholder="邮件主题"
+            placeholder={t('subjectPlaceholder')}
             className="min-w-0 flex-1 text-sm font-medium text-stone-900 placeholder:font-normal placeholder:text-stone-400 focus:outline-none"
           />
         </div>
@@ -789,49 +809,49 @@ export function Composer({
         <div className="flex flex-wrap items-center gap-0.5">
           <ToolbarBtn
             icon={<Bold className="h-3.5 w-3.5" />}
-            title="加粗"
+            title={t('tbBold')}
             onClick={() =>
-              insertAtCursor('', { prefix: '**', suffix: '**', placeholder: '加粗文本' })
+              insertAtCursor('', { prefix: '**', suffix: '**', placeholder: t('phBold') })
             }
           />
           <ToolbarBtn
             icon={<Italic className="h-3.5 w-3.5" />}
-            title="斜体"
+            title={t('tbItalic')}
             onClick={() =>
-              insertAtCursor('', { prefix: '*', suffix: '*', placeholder: '斜体文本' })
+              insertAtCursor('', { prefix: '*', suffix: '*', placeholder: t('phItalic') })
             }
           />
           <ToolbarBtn
             icon={<Heading2 className="h-3.5 w-3.5" />}
-            title="标题"
+            title={t('tbHeading')}
             onClick={() =>
-              insertAtCursor('', { prefix: '## ', suffix: '', placeholder: '小节标题' })
+              insertAtCursor('', { prefix: '## ', suffix: '', placeholder: t('phHeading') })
             }
           />
           <ToolbarBtn
             icon={<Quote className="h-3.5 w-3.5" />}
-            title="引用"
+            title={t('tbQuote')}
             onClick={() =>
-              insertAtCursor('', { prefix: '> ', suffix: '', placeholder: '引用内容' })
+              insertAtCursor('', { prefix: '> ', suffix: '', placeholder: t('phQuote') })
             }
           />
           <ToolbarBtn
             icon={<List className="h-3.5 w-3.5" />}
-            title="列表"
+            title={t('tbList')}
             onClick={() =>
-              insertAtCursor('', { prefix: '- ', suffix: '', placeholder: '列表项' })
+              insertAtCursor('', { prefix: '- ', suffix: '', placeholder: t('phList') })
             }
           />
           <ToolbarBtn
             icon={<Code className="h-3.5 w-3.5" />}
-            title="行内代码"
+            title={t('tbInlineCode')}
             onClick={() =>
               insertAtCursor('', { prefix: '`', suffix: '`', placeholder: 'code' })
             }
           />
           <ToolbarBtn
             icon={<FileCode2 className="h-3.5 w-3.5" />}
-            title="代码块"
+            title={t('tbCodeBlock')}
             onClick={() =>
               insertAtCursor('', {
                 prefix: '```\n',
@@ -842,12 +862,12 @@ export function Composer({
           />
           <ToolbarBtn
             icon={<Link2 className="h-3.5 w-3.5" />}
-            title="链接"
+            title={t('tbLink')}
             onClick={() =>
               insertAtCursor('', {
                 prefix: '[',
                 suffix: '](https://)',
-                placeholder: '链接文字',
+                placeholder: t('phLink'),
               })
             }
           />
@@ -858,24 +878,24 @@ export function Composer({
             type="button"
             onClick={() => void handlePickInlineImages()}
             className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-700 transition hover:bg-orange-100/70"
-            title="插入内联图片（也可直接 Ctrl+V 粘贴截图）"
+            title={t('inlineImageTooltip')}
           >
             <ImagePlus className="h-3.5 w-3.5" />
-            <span>内联图片</span>
+            <span>{t('inlineImageBtn')}</span>
           </button>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="hidden text-[11px] text-stone-400 lg:inline">
-            支持 Ctrl+V 粘贴截图或拖入图片
+            {t('pasteTip')}
           </span>
 
           <div className="inline-flex rounded-lg bg-stone-200/70 p-0.5 text-[11px]">
             {(
               [
-                { id: 'write', label: '编辑', icon: <PenLine className="h-3 w-3" /> },
-                { id: 'split', label: '分屏', icon: <Columns2 className="h-3 w-3" /> },
-                { id: 'preview', label: '预览', icon: <Eye className="h-3 w-3" /> },
+                { id: 'write', label: t('modeWrite'), icon: <PenLine className="h-3 w-3" /> },
+                { id: 'split', label: t('modeSplit'), icon: <Columns2 className="h-3 w-3" /> },
+                { id: 'preview', label: t('modePreview'), icon: <Eye className="h-3 w-3" /> },
               ] as const
             ).map((mode) => (
               <button
@@ -899,7 +919,7 @@ export function Composer({
       {/* Editor & Live Preview */}
       <div
         className={`relative flex min-h-0 flex-1 overflow-hidden ${
-          dragTarget === 'editor' ? 'ring-2 ring-inset ring-orange-400' : ''
+          dragTarget === 'editor' ? 'ring-2 ring-orange-400 ring-inset' : ''
         }`}
         onDragOver={(e) => {
           e.preventDefault();
@@ -921,7 +941,7 @@ export function Composer({
                 onChangeDraft((prev) => ({ ...prev, markdown: e.target.value }))
               }
               onPaste={(e) => void handleEditorPaste(e)}
-              placeholder="使用 Markdown 编写邮件正文…&#10;&#10;• 可直接粘贴截图（Ctrl+V / ⌘V）自动嵌入 cid: 内联图片&#10;• 拖入图片自动作为内联图片，拖入其他文件自动作为附件&#10;• 发送时将自动生成兼容 Gmail / Apple Mail / Outlook 的 HTML 与纯文本回退"
+              placeholder={t('editorPlaceholder')}
               className="h-full w-full resize-none bg-white p-5 font-mono text-[13px] leading-relaxed text-stone-800 placeholder:font-sans placeholder:text-stone-400 focus:outline-none"
             />
           </div>
@@ -940,7 +960,7 @@ export function Composer({
               />
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-stone-400">
-                实时邮件 HTML 预览将显示在这里
+                {t('previewEmptyPlaceholder')}
               </div>
             )}
           </div>
@@ -952,9 +972,12 @@ export function Composer({
         <div className="border-t border-stone-200 bg-stone-50/70 px-4 py-2">
           <div className="mb-1.5 flex items-center justify-between text-[11px] text-stone-500">
             <span>
-              内联图片（{referencedInlineImages.length}/{draft.inlineImages.length} 张已引用）
+              {t('inlineTraySummary', {
+                used: referencedInlineImages.length,
+                total: draft.inlineImages.length,
+              })}
             </span>
-            <span className="text-stone-400">点击图片标签可再次插入 Markdown 引用</span>
+            <span className="text-stone-400">{t('inlineTrayHint')}</span>
           </div>
           <div className="flex gap-2 overflow-x-auto pb-0.5">
             {draft.inlineImages.map((img) => {
@@ -980,14 +1003,16 @@ export function Composer({
                       insertAtCursor(`![${img.filename}](cid:${img.contentId})`)
                     }
                     className="cursor-pointer text-left"
-                    title="点击插入到正文光标处"
+                    title={t('inlineInsertTitle')}
                   >
                     <div className="max-w-[140px] truncate text-[11px] font-medium text-stone-800">
                       {img.filename}
                     </div>
                     <div className="flex items-center gap-1.5 text-[10px]">
                       <code className="font-mono text-stone-500">cid:{img.contentId}</code>
-                      {!isUsed && <span className="text-amber-700">未引用</span>}
+                      {!isUsed && (
+                        <span className="text-amber-700">{t('inlineUnusedTag')}</span>
+                      )}
                     </div>
                   </button>
                   <button
@@ -1001,7 +1026,7 @@ export function Composer({
                       }))
                     }
                     className="cursor-pointer rounded p-0.5 text-stone-400 hover:bg-stone-100 hover:text-rose-600"
-                    title="移除内联图片"
+                    title={t('inlineRemoveTitle')}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1015,7 +1040,7 @@ export function Composer({
       {/* Attachments Bar & Size Meter */}
       <div
         className={`border-t border-stone-200 bg-stone-50/50 px-4 py-2 ${
-          dragTarget === 'attachments' ? 'bg-orange-50 ring-2 ring-inset ring-orange-400' : ''
+          dragTarget === 'attachments' ? 'bg-orange-50 ring-2 ring-orange-400 ring-inset' : ''
         }`}
         onDragOver={(e) => {
           e.preventDefault();
@@ -1031,7 +1056,7 @@ export function Composer({
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 shadow-2xs transition hover:border-orange-300 hover:text-orange-700"
           >
             <Paperclip className="h-3.5 w-3.5" />
-            添加附件
+            {t('addAttachmentBtn')}
           </button>
 
           {draft.attachments.map((att) => (
@@ -1053,7 +1078,7 @@ export function Composer({
                   }))
                 }
                 className="cursor-pointer rounded p-0.5 text-stone-400 hover:text-rose-600"
-                title="移除附件"
+                title={t('removeAttachmentTitle')}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -1061,9 +1086,7 @@ export function Composer({
           ))}
 
           <div className="ml-auto flex items-center gap-2 text-[11px] text-stone-500 tabular-nums">
-            <span>
-              估算体积 {formatBytes(estimatedBytes)} / 25 MB
-            </span>
+            <span>{t('estimatedSize', { size: formatBytes(estimatedBytes) })}</span>
             <div className="h-1.5 w-20 overflow-hidden rounded-full bg-stone-200">
               <div
                 className={`h-full transition-all ${
@@ -1092,24 +1115,24 @@ export function Composer({
         {lastResult && !activeError && (
           <div className="mb-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span className="font-medium">邮件已发出</span>
+            <span className="font-medium">{t('mailSentTitle')}</span>
             <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-emerald-800">
               {lastResult.message_id}
             </code>
             {lastResult.delivered.length > 0 && (
-              <span>已送达 {lastResult.delivered.length} 人</span>
+              <span>{t('deliveredCount', { count: lastResult.delivered.length })}</span>
             )}
             {lastResult.queued.length > 0 && (
-              <span>排队中 {lastResult.queued.length} 人</span>
+              <span>{t('queuedCount', { count: lastResult.queued.length })}</span>
             )}
             {lastResult.permanent_bounces.length > 0 && (
               <span className="text-rose-700">
-                退信: {lastResult.permanent_bounces.join(', ')}
+                {t('bouncedList', { list: lastResult.permanent_bounces.join(', ') })}
               </span>
             )}
             {lastResult.suppressed_recipients.length > 0 && (
               <span className="text-amber-800">
-                抑制名单: {lastResult.suppressed_recipients.join(', ')}
+                {t('suppressedList', { list: lastResult.suppressed_recipients.join(', ') })}
               </span>
             )}
           </div>
@@ -1129,7 +1152,7 @@ export function Composer({
             ) : (
               <Trash2 className="h-3.5 w-3.5" />
             )}
-            清空草稿
+            {t('clearDraftBtn')}
           </button>
 
           <button
@@ -1139,7 +1162,7 @@ export function Composer({
             className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-orange-600 px-5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-orange-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
-            <span>{sending ? '正在通过 Cloudflare 发送...' : '发送邮件'}</span>
+            <span>{sending ? t('sendingBtn') : t('sendBtn')}</span>
             <span className="rounded bg-orange-500/70 px-1.5 py-0.5 text-[10px] font-normal text-orange-50">
               ⌘↵
             </span>

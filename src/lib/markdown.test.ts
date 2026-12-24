@@ -46,7 +46,7 @@ describe('markdown email rendering', () => {
     ]);
 
     expect(preview).toContain('src="data:image/png;base64,AAAA"');
-    expect(preview).toContain('未找到内联图片: img-absent');
+    expect(preview).toContain('Inline image not found: img-absent');
   });
 
   it('extracts referenced content ids and builds readable plain text', () => {
@@ -58,11 +58,14 @@ describe('markdown email rendering', () => {
 
     expect(Array.from(extractReferencedContentIds(md))).toEqual(['img-screen-1']);
 
-    const plain = markdownToPlainText(md);
+    const plainEn = markdownToPlainText(md, 'en');
 
-    expect(plain).toContain('Hi Alice');
-    expect(plain).toContain('Cloudflare (https://cloudflare.com)');
-    expect(plain).toContain('[图片: Screen]');
+    expect(plainEn).toContain('Hi Alice');
+    expect(plainEn).toContain('Cloudflare (https://cloudflare.com)');
+    expect(plainEn).toContain('[Image: Screen]');
+
+    const plainZh = markdownToPlainText(md, 'zh-CN');
+    expect(plainZh).toContain('[图片: Screen]');
   });
 });
 

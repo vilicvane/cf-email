@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
+import { useI18n } from '../i18n';
 import { formatDateTime } from '../lib/format';
 import type { RoutedEmail } from '../types/mail';
 
@@ -33,6 +34,7 @@ function authBadgeClass(value: string | null): string {
 }
 
 export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps) {
+  const { locale, t } = useI18n();
   const [copiedId, setCopiedId] = useState(false);
 
   if (!email) {
@@ -41,16 +43,16 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
         <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-stone-200 bg-white text-stone-400 shadow-2xs">
           <MailOpen className="h-5 w-5" />
         </div>
-        <h2 className="text-sm font-medium text-stone-700">选择一封路由邮件查看详情</h2>
+        <h2 className="text-sm font-medium text-stone-700">{t('selectRoutedTitle')}</h2>
         <p className="mt-1 max-w-sm text-xs leading-relaxed text-stone-400">
-          选中左侧任意记录后，可一键以原路由地址并携带 Message-ID 线程头回复，或直接撰写一封新邮件。
+          {t('selectRoutedBody')}
         </p>
         <button
           type="button"
           onClick={onNewCompose}
           className="mt-4 cursor-pointer rounded-lg border border-stone-200 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-700 shadow-2xs transition hover:border-orange-300 hover:text-orange-700"
         >
-          撰写新邮件
+          {t('composeNewBtn')}
         </button>
       </main>
     );
@@ -75,7 +77,7 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
               <span className="rounded-md bg-stone-200/70 px-2 py-0.5 font-medium text-stone-700">
                 {email.zone_name}
               </span>
-              <span className="tabular-nums">{formatDateTime(email.datetime)}</span>
+              <span className="tabular-nums">{formatDateTime(email.datetime, locale)}</span>
               {email.status && (
                 <span className="rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[11px] font-medium text-stone-700">
                   {email.status}
@@ -86,8 +88,8 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
               )}
             </div>
 
-            <h2 className="text-lg font-semibold leading-snug text-stone-900">
-              {email.subject?.trim() || '(无主题)'}
+            <h2 className="text-lg leading-snug font-semibold text-stone-900">
+              {email.subject?.trim() || t('noSubject')}
             </h2>
           </div>
 
@@ -97,28 +99,28 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
             className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-orange-700 active:scale-[0.99]"
           >
             <Reply className="h-4 w-4" />
-            <span>回复此邮件</span>
+            <span>{t('replyThisEmail')}</span>
           </button>
         </div>
 
         <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-2xs">
           <dl className="space-y-3 text-sm">
-            <MetaRow label="发件人 (From)">
-              <span className="font-medium text-stone-900 break-all">
-                {email.from || '(未知)'}
+            <MetaRow label={t('metaFrom')}>
+              <span className="font-medium break-all text-stone-900">
+                {email.from || t('unknownValue')}
               </span>
             </MetaRow>
 
-            <MetaRow label="路由收件 (To)">
-              <span className="inline-flex rounded-md bg-orange-50 px-2 py-0.5 font-mono text-xs font-medium text-orange-800 ring-1 ring-orange-200/80 break-all">
-                {email.to || '(未知)'}
+            <MetaRow label={t('metaRoutedTo')}>
+              <span className="inline-flex rounded-md bg-orange-50 px-2 py-0.5 font-mono text-xs font-medium break-all text-orange-800 ring-1 ring-orange-200/80">
+                {email.to || t('unknownValue')}
               </span>
             </MetaRow>
 
-            <MetaRow label="Message-ID">
+            <MetaRow label={t('metaMessageId')}>
               {email.message_id ? (
                 <div className="flex items-center gap-2">
-                  <code className="rounded bg-stone-100 px-2 py-0.5 font-mono text-xs text-stone-700 break-all">
+                  <code className="rounded bg-stone-100 px-2 py-0.5 font-mono text-xs break-all text-stone-700">
                     {email.message_id}
                   </code>
                   <button
@@ -129,24 +131,22 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
                     {copiedId ? (
                       <>
                         <Check className="h-3 w-3 text-emerald-600" />
-                        已复制
+                        {t('copied')}
                       </>
                     ) : (
                       <>
                         <Copy className="h-3 w-3" />
-                        复制
+                        {t('copy')}
                       </>
                     )}
                   </button>
                 </div>
               ) : (
-                <span className="text-xs text-amber-700">
-                  日志未返回 Message-ID（回复仍可发送，但收件方可能无法自动归入同一会话）
-                </span>
+                <span className="text-xs text-amber-700">{t('noMessageIdNote')}</span>
               )}
             </MetaRow>
 
-            <MetaRow label="邮件认证">
+            <MetaRow label={t('metaAuth')}>
               <div className="flex flex-wrap items-center gap-1.5">
                 {(['SPF', 'DKIM', 'DMARC', 'ARC'] as const).map((label) => {
                   const val =
@@ -172,20 +172,24 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
             </MetaRow>
 
             {(email.is_spam !== null || email.spam_score !== null) && (
-              <MetaRow label="垃圾判定">
+              <MetaRow label={t('metaSpam')}>
                 <span className="text-xs text-stone-600 tabular-nums">
-                  {email.is_spam ? '标记为垃圾邮件' : '正常邮件'}
-                  {email.spam_score !== null && ` · 分数 ${email.spam_score}`}
-                  {email.spam_threshold !== null && ` / 阈值 ${email.spam_threshold}`}
+                  {email.is_spam ? t('spamFlagged') : t('spamClean')}
+                  {email.spam_score !== null &&
+                    ` · ${t('spamScore', { score: email.spam_score })}`}
+                  {email.spam_threshold !== null &&
+                    ` / ${t('spamThreshold', { threshold: email.spam_threshold })}`}
                 </span>
               </MetaRow>
             )}
 
             {email.merged_stages.length > 1 && (
-              <MetaRow label="路由阶段">
+              <MetaRow label={t('metaStages')}>
                 <span className="text-xs text-stone-500">
-                  已自动合并 {email.merged_stages.length} 条同会话记录（
-                  {email.merged_stages.join(' → ')}）
+                  {t('mergedStagesDesc', {
+                    count: email.merged_stages.length,
+                    stages: email.merged_stages.join(' → '),
+                  })}
                 </span>
               </MetaRow>
             )}
@@ -195,7 +199,7 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
             <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
-                <div className="font-medium">路由异常详情</div>
+                <div className="font-medium">{t('routingErrorTitle')}</div>
                 <div className="mt-0.5 font-mono text-[11px] break-all">
                   {email.error_detail}
                 </div>
@@ -207,15 +211,17 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
         <div className="flex items-start gap-3 rounded-xl border border-stone-200/80 bg-white/70 px-4 py-3.5 text-xs leading-relaxed text-stone-600">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" />
           <div>
-            Cloudflare Email Routing Analytics 仅保留邮件元数据与{' '}
+            {t('analyticsNoticePrefix')}
             <code className="rounded bg-stone-100 px-1 py-0.5 font-mono text-[11px]">
               Message-ID
             </code>
-            ，不存储邮件正文。请在您转发的目标主力邮箱中查看完整正文；点击右上角
-            <strong className="font-medium text-stone-800">「回复此邮件」</strong>
-            会自动以 <code className="font-mono text-[11px]">{email.to || '原路由地址'}</code>{' '}
-            发信，并设置 <code className="font-mono text-[11px]">In-Reply-To</code> 与{' '}
-            <code className="font-mono text-[11px]">References</code> 以保持正确邮件线程。
+            {t('analyticsNoticeMiddle')}
+            <strong className="font-medium text-stone-800">{t('replyThisEmail')}</strong>
+            {t('analyticsNoticeMiddle2')}
+            <code className="font-mono text-[11px]">
+              {email.to || t('defaultRoutedAddrFallback')}
+            </code>
+            {t('analyticsNoticeSuffix')}
           </div>
         </div>
       </div>
@@ -225,7 +231,7 @@ export function RoutedDetail({ email, onReply, onNewCompose }: RoutedDetailProps
 
 function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[110px_1fr] items-baseline gap-3">
+    <div className="grid grid-cols-[118px_1fr] items-baseline gap-3">
       <dt className="text-xs font-medium text-stone-400">{label}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>

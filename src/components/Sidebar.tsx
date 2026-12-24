@@ -1,14 +1,16 @@
 import {
+  AlertCircle,
   CheckCircle2,
   Globe,
   Inbox,
+  Languages,
   Mail,
   PenSquare,
   Send,
   Settings,
-  AlertCircle,
 } from 'lucide-react';
 
+import { useI18n } from '../i18n';
 import type { AccountDiscovery, ActiveTab, RoutedEmail } from '../types/mail';
 
 interface SidebarProps {
@@ -40,6 +42,7 @@ export function Sidebar({
   sentCount,
   hasActiveDraft,
 }: SidebarProps) {
+  const { locale, setLocale, t } = useI18n();
   const allZones = discovery?.zones ?? [];
 
   const zones =
@@ -77,7 +80,7 @@ export function Sidebar({
             CF Email
           </div>
           <div className="truncate text-[11px] text-stone-500">
-            Cloudflare Routing &amp; Sending
+            {t('appSubtitle')}
           </div>
         </div>
       </div>
@@ -89,7 +92,7 @@ export function Sidebar({
           className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-orange-600 px-3 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-orange-700 active:scale-[0.99]"
         >
           <PenSquare className="h-4 w-4" />
-          <span>写新邮件</span>
+          <span>{t('newEmail')}</span>
           <span className="ml-auto rounded bg-orange-500/70 px-1.5 py-0.5 text-[10px] font-normal text-orange-50">
             ⌘N
           </span>
@@ -99,21 +102,21 @@ export function Sidebar({
       <nav className="space-y-0.5 px-2">
         <NavItem
           icon={<Inbox className="h-4 w-4" />}
-          label="最近路由邮件"
+          label={t('navRouted')}
           active={activeTab === 'routed'}
           badge={routedEmails.length > 0 ? String(routedEmails.length) : undefined}
           onClick={() => onSelectTab('routed')}
         />
         <NavItem
           icon={<PenSquare className="h-4 w-4" />}
-          label="撰写 / 回复"
+          label={t('navCompose')}
           active={activeTab === 'compose'}
           dot={hasActiveDraft}
           onClick={() => onSelectTab('compose')}
         />
         <NavItem
           icon={<Send className="h-4 w-4" />}
-          label="已发送记录"
+          label={t('navSent')}
           active={activeTab === 'sent'}
           badge={sentCount > 0 ? String(sentCount) : undefined}
           onClick={() => onSelectTab('sent')}
@@ -123,7 +126,7 @@ export function Sidebar({
       <div className="mt-5 flex min-h-0 flex-1 flex-col px-2">
         <div className="mb-1.5 flex items-center justify-between px-2.5 text-[11px] font-medium tracking-wider text-stone-400 uppercase">
           <span>
-            域名筛选
+            {t('domainsHeading')}
             {zones.length > 0 && (
               <span className="ml-1.5 font-normal tabular-nums">{zones.length}</span>
             )}
@@ -134,7 +137,7 @@ export function Sidebar({
               onClick={onOpenSettings}
               className="cursor-pointer text-[10px] font-normal tracking-normal text-stone-400 normal-case hover:text-orange-600"
             >
-              管理
+              {t('manageDomains')}
             </button>
           )}
         </div>
@@ -154,7 +157,7 @@ export function Sidebar({
               }`}
             >
               <Globe className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-              <span className="truncate">全部已启用域名</span>
+              <span className="truncate">{t('allEnabledDomains')}</span>
               {routedEmails.length > 0 && (
                 <span className="ml-auto text-[11px] text-stone-400 tabular-nums">
                   {routedEmails.length}
@@ -178,7 +181,7 @@ export function Sidebar({
                 }}
                 title={
                   sendingReady
-                    ? `${overview.zone.name}（已启用 Email Sending）`
+                    ? t('sendingEnabledTooltip', { domain: overview.zone.name })
                     : overview.zone.name
                 }
                 className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition ${
@@ -204,37 +207,47 @@ export function Sidebar({
 
           {zones.length === 0 && (
             <div className="px-2.5 py-2 text-[11px] leading-relaxed text-stone-400">
-              {hasToken ? '点击设置同步域名列表' : '配置 Token 后自动发现域名'}
+              {hasToken ? t('syncDomainsHint') : t('configTokenHint')}
             </div>
           )}
         </div>
       </div>
 
-      <div className="border-t border-stone-200 p-2.5">
+      <div className="flex items-center gap-1 border-t border-stone-200 p-2">
         <button
           type="button"
           onClick={onOpenSettings}
-          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-200/70"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-stone-200/70"
         >
           <Settings className="h-4 w-4 shrink-0 text-stone-500" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-medium text-stone-800">
-              {discovery?.account_name || '账号与设置'}
+              {discovery?.account_name || t('accountAndSettings')}
             </div>
             <div className="flex items-center gap-1 text-[11px]">
               {hasToken ? (
                 <>
                   <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" />
-                  <span className="truncate text-stone-500">已连接 Cloudflare</span>
+                  <span className="truncate text-stone-500">{t('connectedCloudflare')}</span>
                 </>
               ) : (
                 <>
                   <AlertCircle className="h-3 w-3 shrink-0 text-amber-600" />
-                  <span className="truncate text-amber-700">需要配置 API Token</span>
+                  <span className="truncate text-amber-700">{t('tokenRequired')}</span>
                 </>
               )}
             </div>
           </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setLocale(locale === 'en' ? 'zh-CN' : 'en')}
+          title={t('switchLanguageTooltip')}
+          className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-stone-500 transition hover:bg-stone-200/70 hover:text-stone-900"
+        >
+          <Languages className="h-3.5 w-3.5" />
+          <span>{locale === 'en' ? '中' : 'EN'}</span>
         </button>
       </div>
     </aside>

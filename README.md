@@ -1,55 +1,74 @@
 # CF Email
 
-基于 **Tauri 2 + Rust + React / TypeScript** 的轻量桌面邮件客户端，专为使用 **Cloudflare Email Routing** 接收邮件、并通过 **Cloudflare Email Service（Email Sending REST API）** 直接发信或回复路由邮件的场景打造。
+**English** · [简体中文](README.zh-CN.md)
 
-## 核心能力
+A lightweight desktop mail client built with **Tauri 2 + Rust + React / TypeScript** for domains using **Cloudflare Email Routing** and **Cloudflare Email Service (Email Sending REST API)**.
 
-1. **直接发送邮件**：支持任意已启用 Cloudflare Email Sending 的域名邮箱发信，自动发现并提示你在 Cloudflare 上配置的路由地址与发送子域，支持 `From` 昵称、`To` / `Cc` / `Bcc` / `Reply-To`。
-2. **回复最近路由的邮件（零额外服务端部署）**：通过 Cloudflare GraphQL Analytics API（`emailRoutingAdaptive`，保留近 31 天）拉取各域名的最近路由日志，一键以原路由收件地址回信，并自动携带规范化的 `Re:` 主题、`In-Reply-To` 与 `References` 邮件线程头。
-3. **Markdown 撰写 + 附件与内联图片**：
-   - 分屏 Markdown 编辑器与实时邮件 HTML 预览（内置邮件客户端友好的内联样式，发送时同时附带纯文本回退）。
-   - 支持 **`Ctrl+V` / `⌘V` 直接粘贴截图**或拖入图片，自动生成 `cid:` 内联图片并实时预览，发送时仅附带正文中实际引用的内联图片。
-   - 支持多文件附件（原生系统文件对话框与拖拽），实时显示 Cloudflare **25 MiB** 邮件总体积估算。
-4. **本地发送记录与密钥安全**：API Token 优先保存在系统钥匙串（Windows Credential Manager / macOS Keychain / Linux Secret Service），发送成功的邮件记录保存在本机应用数据目录，支持同线程继续回复。
+![CF Email Routed Inbox](docs/screenshot-inbox.png)
 
-## 前置要求（Cloudflare 侧）
+<details>
+<summary>Markdown Split Composer &amp; Inline Images</summary>
 
-1. 域名已接入 Cloudflare，并开启 **Email Routing**（收信路由）及 **Email Service → Email Sending**（发信；发往外部非验证收件人需要 Workers Paid 计划）。
-2. 在 Cloudflare Dashboard 创建一个 **Custom API Token**，推荐权限：
-   - **Account** → `Email Sending: Edit`（发信必需）
-   - **Zone** → `Zone: Read`（自动发现域名与 Account ID）
-   - **Zone** → `Analytics: Read`（拉取近 31 天路由日志）
-   - **Zone** → `Email Routing Rules: Read`（自动补全已配置路由地址，可选）
+![CF Email Markdown Composer](docs/screenshot-compose.png)
 
-## 开发与构建
+</details>
+
+## Features
+
+1. **Direct Outbound Sending**: Send from any domain onboarded on Cloudflare Email Sending, with automatic discovery of Cloudflare Email Routing rules, catch-all status, and enabled sending subdomains. Supports display names, `To` / `Cc` / `Bcc` / `Reply-To`.
+2. **Reply to Recently Routed Emails (Zero Extra Backend)**: Queries Cloudflare GraphQL Analytics (`emailRoutingAdaptive`, up to 31 days) to list recent routed emails, deduplicates multi-stage Email Worker (`dropped` + `delivered`) events, decodes RFC 2047 headers, and prefills `From`, `To`, `Re:` subject, `In-Reply-To`, and `References` with one click.
+3. **Markdown Composer with Attachments & Inline Images**:
+   - Split Markdown editor with live email-safe HTML preview (inline styles compatible with Gmail / Apple Mail / Outlook) and automatic plain-text fallback.
+   - Paste screenshots (`Ctrl+V` / `⌘V`) or drag-and-drop images to embed `cid:` inline images automatically; only images referenced in the Markdown body are attached on send.
+   - Native file picker and drag-and-drop attachments with a real-time **25 MiB** encoded payload meter.
+4. **Local History, Keychain Storage & Bilingual UI**:
+   - API tokens are stored in the OS keychain (Windows Credential Manager / macOS Keychain / Linux Secret Service) with `0600` local fallback on headless environments.
+   - Sent emails are saved locally for quick threaded follow-ups.
+   - Built-in **English / 简体中文** interface switching.
+
+## Cloudflare Prerequisites
+
+1. A domain on Cloudflare with **Email Routing** (inbound) and **Email Service → Email Sending** (outbound) enabled. *(Sending to arbitrary external recipients requires the Workers Paid plan.)*
+2. A Cloudflare **Custom API Token** with:
+   - **Account** → `Email Sending: Edit` *(required for sending)*
+   - **Zone** → `Zone: Read` *(auto-discovers domains and Account ID)*
+   - **Zone** → `Analytics: Read` *(fetches up to 31 days of routing logs)*
+   - **Zone** → `Email Routing Rules: Read` *(optional, auto-completes configured routing addresses)*
+   - Ensure **Account Resources** and **Zone Resources** include your target account and zones.
+
+## Development & Build
 
 ```bash
-# 安装前端依赖
+# Install frontend dependencies
 pnpm install
 
-# 启动 Tauri 桌面开发模式（需在有图形界面和 WebView 依赖的系统上运行，如 Windows / macOS / 桌面 Linux）
+# Run in Tauri desktop dev mode
 pnpm tauri dev
 
-# 构建安装包
+# Build distributable installers
 pnpm tauri build
 ```
 
-### Linux 构建依赖（Ubuntu / Debian）
+### Linux System Dependencies (Ubuntu / Debian)
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 
-## 测试与检查
+## Testing & Checks
 
 ```bash
-# Rust 核心库单元与 HTTP Mock 测试
+# Rust core unit & HTTP mock tests
 cargo test -p cf-email-core
 cargo clippy -p cf-email-core --all-targets -- -D warnings
 
-# 前端类型检查、单元测试与生产构建
+# Frontend typecheck, unit tests, and production build
 pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+## License
+
+[MIT](LICENSE)

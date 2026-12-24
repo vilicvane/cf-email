@@ -1,5 +1,7 @@
 import { Marked, type Tokens } from 'marked';
 
+import type { Locale } from '../i18n';
+import { translate } from '../i18n';
 import type { DraftInlineImage } from '../types/mail';
 
 function escapeHtml(text: string): string {
@@ -47,7 +49,7 @@ export function extractReferencedContentIds(markdown: string): Set<string> {
   return ids;
 }
 
-function createEmailMarked(previewMap?: Map<string, string>): Marked {
+function createEmailMarked(previewMap?: Map<string, string>, locale: Locale = 'en'): Marked {
   const instance = new Marked({
     gfm: true,
     breaks: true,
@@ -164,7 +166,9 @@ function createEmailMarked(previewMap?: Map<string, string>): Marked {
           if (dataUrl) {
             resolvedSrc = dataUrl;
           } else {
-            return `<span style="display:inline-block;padding:4px 8px;border-radius:4px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;">[未找到内联图片: ${escapeHtml(cid)}]</span>`;
+            const missingText = translate(locale, 'missingInlineImage', { cid });
+
+            return `<span style="display:inline-block;padding:4px 8px;border-radius:4px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;">${escapeHtml(missingText)}</span>`;
           }
         }
 
@@ -204,6 +208,7 @@ export function renderMarkdownToEmailHtml(markdown: string): string {
 export function renderMarkdownToPreviewHtml(
   markdown: string,
   inlineImages: DraftInlineImage[],
+  locale: Locale = 'en',
 ): string {
   const trimmed = markdown.trim();
 
@@ -217,7 +222,7 @@ export function renderMarkdownToPreviewHtml(
     previewMap.set(image.contentId, `data:${image.mimeType};base64,${image.dataBase64}`);
   }
 
-  const instance = createEmailMarked(previewMap);
+  const instance = createEmailMarked(previewMap, locale);
   const body = instance.parse(trimmed, { async: false });
 
   return [
@@ -227,16 +232,20 @@ export function renderMarkdownToPreviewHtml(
   ].join('\n');
 }
 
-export function markdownToPlainText(markdown: string): string {
+export function markdownToPlainText(markdown: string, locale: Locale = 'en'): string {
   return markdown
     .replace(/\r\n/g, '\n')
     // Inline cid images -> readable placeholder
     .replace(/!\[([^\]]*)\]\(cid:[^)]+\)/g, (_, alt: string) =>
-      alt.trim() ? `[图片: ${alt.trim()}]` : '[图片]',
+      alt.trim()
+        ? translate(locale, 'plainImagePlaceholder', { alt: alt.trim() })
+        : translate(locale, 'plainImageGeneric'),
     )
     // External images -> alt + url
     .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt: string, url: string) =>
-      alt.trim() ? `[图片: ${alt.trim()}](${url})` : url,
+      alt.trim()
+        ? `${translate(locale, 'plainImagePlaceholder', { alt: alt.trim() })}(${url})`
+        : url,
     )
     // Links -> text (url)
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')

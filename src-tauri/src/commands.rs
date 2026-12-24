@@ -124,7 +124,7 @@ fn require_token(state: &AppState, override_token: Option<String>) -> Result<Str
 
     let (stored, _) = state.token_store.get_token()?;
 
-    stored.ok_or_else(|| "请先在设置中配置 Cloudflare API Token".to_string())
+    stored.ok_or_else(|| "Cloudflare API token is not configured. Please add it in Settings.".to_string())
 }
 
 fn clean_optional(value: Option<String>) -> Option<String> {
@@ -276,7 +276,7 @@ pub async fn fetch_routed_emails(
         return Ok(RoutedEmailsResponse {
             emails: Vec::new(),
             warnings: vec![
-                "未发现可用 Cloudflare Zone，请确认 API Token 具备 Zone:Read 权限".to_string(),
+                "No Cloudflare zones found. Ensure the API token has Zone:Read permission and Zone Resources configured.".to_string(),
             ],
         });
     }
@@ -297,20 +297,20 @@ pub fn read_attachment_file(path: String) -> Result<ReadFileAttachmentResult, St
     let file_path = Path::new(&path);
 
     let metadata = fs::metadata(file_path)
-        .map_err(|e| format!("无法读取文件信息 '{}': {e}", file_path.display()))?;
+        .map_err(|e| format!("Failed to read file metadata '{}': {e}", file_path.display()))?;
 
     let size_bytes = metadata.len() as usize;
 
     // Base64 expands data by ~33%; fail fast before reading huge files into memory.
     if size_bytes > MAX_MESSAGE_BYTES {
         return Err(format!(
-            "文件体积 ({:.2} MiB) 超过 Cloudflare 25 MiB 邮件上限",
+            "File size ({:.2} MiB) exceeds Cloudflare's 25 MiB email limit",
             size_bytes as f64 / (1024.0 * 1024.0)
         ));
     }
 
     let bytes = fs::read(file_path)
-        .map_err(|e| format!("无法读取文件 '{}': {e}", file_path.display()))?;
+        .map_err(|e| format!("Failed to read file '{}': {e}", file_path.display()))?;
 
     let filename = file_path
         .file_name()
@@ -354,7 +354,7 @@ pub async fn send_email(
         clean_optional(input.account_id)
             .or_else(|| config.effective_account_id())
             .ok_or_else(|| {
-                "缺少 Cloudflare Account ID，请先在设置中测试同步或手动填写 Account ID".to_string()
+                "Cloudflare Account ID is missing. Sync your account or set Account ID manually in Settings.".to_string()
             })?
     };
 
@@ -415,7 +415,7 @@ pub async fn send_email(
         state
             .history_store
             .append(record.clone())
-            .map_err(|e| format!("邮件已发出，但保存本地历史失败: {e}"))?;
+            .map_err(|e| format!("Email sent, but failed to save local history: {e}"))?;
     }
 
     Ok(SendMailCommandOutput { result, record })

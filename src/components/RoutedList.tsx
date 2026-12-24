@@ -8,6 +8,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 
+import { useI18n, type MessageKey } from '../i18n';
 import { formatRelativeTime } from '../lib/format';
 import type { RoutedEmail } from '../types/mail';
 
@@ -27,11 +28,11 @@ interface RoutedListProps {
   onOpenSettings: () => void;
 }
 
-const DAY_OPTIONS = [
-  { value: 1, label: '24h' },
-  { value: 7, label: '7 天' },
-  { value: 14, label: '14 天' },
-  { value: 31, label: '31 天' },
+const DAY_OPTIONS: { value: number; key: MessageKey }[] = [
+  { value: 1, key: 'day24h' },
+  { value: 7, key: 'day7' },
+  { value: 14, key: 'day14' },
+  { value: 31, key: 'day31' },
 ];
 
 export function routedEmailKey(email: RoutedEmail): string {
@@ -59,6 +60,7 @@ export function RoutedList({
   onRefresh,
   onOpenSettings,
 }: RoutedListProps) {
+  const { locale, t } = useI18n();
   const [search, setSearch] = useState('');
   const [hideSpam, setHideSpam] = useState(true);
   const [onlyDelivered, setOnlyDelivered] = useState(false);
@@ -101,18 +103,18 @@ export function RoutedList({
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold text-stone-900">
-              {selectedZoneName ? `${selectedZoneName} 路由日志` : '最近路由邮件'}
+              {selectedZoneName
+                ? t('routedZoneTitle', { zone: selectedZoneName })
+                : t('routedAllTitle')}
             </h1>
-            <p className="text-[11px] text-stone-400">
-              Cloudflare GraphQL Analytics · 最多保留 31 天
-            </p>
+            <p className="text-[11px] text-stone-400">{t('routedSubtitle')}</p>
           </div>
 
           <button
             type="button"
             onClick={onRefresh}
             disabled={loading || !hasToken}
-            title="刷新路由邮件"
+            title={t('refreshRoutedTitle')}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-stone-200 text-stone-600 transition hover:bg-stone-50 hover:text-stone-900 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -125,7 +127,7 @@ export function RoutedList({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索发件人、收件地址、主题、Message-ID..."
+            placeholder={t('searchRoutedPlaceholder')}
             className="w-full rounded-lg border border-stone-200 bg-stone-50/70 py-1.5 pr-3 pl-8 text-xs text-stone-800 placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:outline-none"
           />
         </div>
@@ -143,7 +145,7 @@ export function RoutedList({
                     : 'text-stone-500 hover:text-stone-800'
                 }`}
               >
-                {opt.label}
+                {t(opt.key)}
               </button>
             ))}
           </div>
@@ -158,7 +160,7 @@ export function RoutedList({
                   : 'bg-stone-100 text-stone-500 hover:text-stone-800'
               }`}
             >
-              过滤垃圾
+              {t('filterHideSpam')}
             </button>
             <button
               type="button"
@@ -169,7 +171,7 @@ export function RoutedList({
                   : 'bg-stone-100 text-stone-500 hover:text-stone-800'
               }`}
             >
-              仅已转发
+              {t('filterOnlyForwarded')}
             </button>
           </div>
         </div>
@@ -194,22 +196,22 @@ export function RoutedList({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto divide-y divide-stone-100">
+      <div className="flex-1 divide-y divide-stone-100 overflow-y-auto">
         {!hasToken ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
               <Settings className="h-5 w-5" />
             </div>
-            <p className="text-sm font-medium text-stone-800">尚未连接 Cloudflare</p>
+            <p className="text-sm font-medium text-stone-800">{t('notConnectedTitle')}</p>
             <p className="mt-1 text-xs leading-relaxed text-stone-500">
-              配置具备 Zone、Analytics 与 Email Sending 权限的 API Token 后，即可查看最近路由邮件并直接回复。
+              {t('notConnectedBody')}
             </p>
             <button
               type="button"
               onClick={onOpenSettings}
               className="mt-4 cursor-pointer rounded-lg bg-orange-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-orange-700"
             >
-              打开账号设置
+              {t('openSettingsBtn')}
             </button>
           </div>
         ) : loading && emails.length === 0 ? (
@@ -227,11 +229,9 @@ export function RoutedList({
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-            <p className="text-sm font-medium text-stone-700">暂无匹配的路由邮件</p>
+            <p className="text-sm font-medium text-stone-700">{t('noRoutedMatchTitle')}</p>
             <p className="mt-1 text-xs text-stone-400">
-              {emails.length > 0
-                ? '可尝试清空搜索词或调整过滤选项。'
-                : '可切换到更长时间范围（如 31 天）或点击右上角刷新。'}
+              {emails.length > 0 ? t('noRoutedFilteredHint') : t('noRoutedEmptyHint')}
             </p>
           </div>
         ) : (
@@ -257,15 +257,15 @@ export function RoutedList({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-xs font-semibold text-stone-900">
-                    {email.from || '(未知发件人)'}
+                    {email.from || t('unknownSender')}
                   </span>
                   <span className="shrink-0 text-[11px] text-stone-400 tabular-nums">
-                    {formatRelativeTime(email.datetime)}
+                    {formatRelativeTime(email.datetime, locale)}
                   </span>
                 </div>
 
                 <div className="mt-1 truncate text-[13px] font-medium text-stone-800">
-                  {email.subject?.trim() || '(无主题)'}
+                  {email.subject?.trim() || t('noSubject')}
                 </div>
 
                 <div className="mt-1.5 flex items-center gap-1.5">
@@ -276,7 +276,7 @@ export function RoutedList({
                   {email.is_spam && (
                     <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
                       <ShieldAlert className="h-2.5 w-2.5" />
-                      Spam
+                      {t('spamBadge')}
                     </span>
                   )}
 
@@ -288,7 +288,7 @@ export function RoutedList({
 
                   <button
                     type="button"
-                    title="直接回复此邮件"
+                    title={t('quickReplyTitle')}
                     onClick={(e) => {
                       e.stopPropagation();
                       onReplyEmail(email);
@@ -296,7 +296,7 @@ export function RoutedList({
                     className="ml-auto flex h-6 cursor-pointer items-center gap-1 rounded-md border border-stone-200 bg-white px-2 text-[11px] font-medium text-stone-700 opacity-0 shadow-2xs transition group-hover:opacity-100 hover:border-orange-300 hover:text-orange-700 focus:opacity-100"
                   >
                     <Reply className="h-3 w-3" />
-                    回复
+                    {t('quickReplyBtn')}
                   </button>
                 </div>
               </div>

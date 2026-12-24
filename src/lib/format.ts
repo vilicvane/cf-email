@@ -1,3 +1,5 @@
+import type { Locale } from '../i18n';
+import { translate } from '../i18n';
 import type { DraftAttachment, DraftInlineImage, EmailAddress } from '../types/mail';
 
 export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
@@ -88,7 +90,7 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function formatRelativeTime(iso: string): string {
+export function formatRelativeTime(iso: string, locale: Locale = 'en'): string {
   const timestamp = Date.parse(iso);
 
   if (Number.isNaN(timestamp)) {
@@ -99,25 +101,25 @@ export function formatRelativeTime(iso: string): string {
   const diffSec = Math.floor(diffMs / 1000);
 
   if (diffSec < 60) {
-    return '刚刚';
+    return translate(locale, 'justNow');
   }
 
   const diffMin = Math.floor(diffSec / 60);
 
   if (diffMin < 60) {
-    return `${diffMin} 分钟前`;
+    return translate(locale, 'minutesAgo', { n: diffMin });
   }
 
   const diffHour = Math.floor(diffMin / 60);
 
   if (diffHour < 24) {
-    return `${diffHour} 小时前`;
+    return translate(locale, 'hoursAgo', { n: diffHour });
   }
 
   const diffDay = Math.floor(diffHour / 24);
 
   if (diffDay < 7) {
-    return `${diffDay} 天前`;
+    return translate(locale, 'daysAgo', { n: diffDay });
   }
 
   const date = new Date(timestamp);
@@ -125,14 +127,14 @@ export function formatRelativeTime(iso: string): string {
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-export function formatDateTime(iso: string): string {
+export function formatDateTime(iso: string, locale: Locale = 'en'): string {
   const timestamp = Date.parse(iso);
 
   if (Number.isNaN(timestamp)) {
     return iso;
   }
 
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

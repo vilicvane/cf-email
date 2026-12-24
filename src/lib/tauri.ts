@@ -69,6 +69,7 @@ export async function deleteSentRecord(id: string): Promise<SentMailRecord[]> {
 export async function pickFilesNative(options: {
   multiple?: boolean;
   imagesOnly?: boolean;
+  imageFilterLabel?: string;
 }): Promise<ReadFileAttachmentResult[]> {
   const selected = await open({
     multiple: options.multiple ?? true,
@@ -76,7 +77,7 @@ export async function pickFilesNative(options: {
     filters: options.imagesOnly
       ? [
           {
-            name: '图片文件',
+            name: options.imageFilterLabel ?? 'Images',
             extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'],
           },
         ]
@@ -105,7 +106,7 @@ export function readBrowserFileAsBase64(file: File): Promise<ReadFileAttachmentR
       const result = reader.result;
 
       if (typeof result !== 'string') {
-        reject(new Error(`无法读取文件 ${file.name}`));
+        reject(new Error(`Failed to read file ${file.name}`));
         return;
       }
 
@@ -120,7 +121,7 @@ export function readBrowserFileAsBase64(file: File): Promise<ReadFileAttachmentR
       });
     };
 
-    reader.onerror = () => reject(new Error(`读取文件 ${file.name} 失败`));
+    reader.onerror = () => reject(new Error(`Failed to read file ${file.name}`));
     reader.readAsDataURL(file);
   });
 }
