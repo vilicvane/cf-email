@@ -59,6 +59,7 @@ export interface AppConfig {
   enabled_zone_ids: string[];
   default_days: number;
   auto_refresh_seconds: number;
+  notify_on_new_mail: boolean;
   cached_discovery: AccountDiscovery | null;
 }
 
@@ -155,6 +156,7 @@ export interface SaveSettingsInput {
   enabled_zone_ids: string[];
   default_days: number;
   auto_refresh_seconds: number;
+  notify_on_new_mail: boolean;
 }
 
 export interface ReplyPreset {

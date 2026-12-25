@@ -9,6 +9,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { useI18n } from './i18n';
 import { formatAddress } from './lib/format';
+import { ensureNotificationPermission, notifyNewRoutedEmails } from './lib/notify';
 import {
   buildReplyFromRouted,
   deleteSentRecord,
@@ -52,7 +53,7 @@ function createEmptyDraft(config: AppConfig | null): ComposeDraft {
 }
 
 export function App() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const inTauri = isTauriRuntime();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('routed');
@@ -79,6 +80,7 @@ export function App() {
     enabled_zone_ids: [],
     default_days: 7,
     auto_refresh_seconds: 30,
+    notify_on_new_mail: true,
     cached_discovery: null,
   });
 
@@ -98,6 +100,11 @@ export function App() {
   const knownKeysRef = useRef<Set<string>>(new Set());
   const knownScopeRef = useRef<string | null>(null);
   const lastSyncedAtRef = useRef<number>(0);
+  const notifyEnabledRef = useRef<boolean>(true);
+  const localeRef = useRef(locale);
+
+  notifyEnabledRef.current = config.notify_on_new_mail ?? true;
+  localeRef.current = locale;
 
   const [sentHistory, setSentHistory] = useState<SentMailRecord[]>([]);
   const [draft, setDraft] = useState<ComposeDraft>(() => createEmptyDraft(null));
@@ -137,18 +144,32 @@ export function App() {
         const nextKeys = res.emails.map(routedEmailKey);
 
         if (knownScopeRef.current === scopeKey) {
-          const arrived = nextKeys.filter((k) => !knownKeysRef.current.has(k));
+          const arrivedEmails: RoutedEmail[] = [];
+          const arrivedKeys: string[] = [];
 
-          if (arrived.length > 0) {
+          for (let i = 0; i < res.emails.length; i += 1) {
+            const k = nextKeys[i];
+
+            if (!knownKeysRef.current.has(k)) {
+              arrivedKeys.push(k);
+              arrivedEmails.push(res.emails[i]);
+            }
+          }
+
+          if (arrivedKeys.length > 0) {
             setNewEmailKeys((prev) => {
               const updated = new Set(prev);
 
-              for (const k of arrived) {
+              for (const k of arrivedKeys) {
                 updated.add(k);
               }
 
               return updated;
             });
+
+            if (notifyEnabledRef.current) {
+              void notifyNewRoutedEmails(arrivedEmails, localeRef.current);
+            }
           }
         } else {
           knownScopeRef.current = scopeKey;
@@ -230,6 +251,13 @@ export function App() {
 
   // Background auto-refresh polling + instant sync on window focus / visibility return.
   const autoRefreshSeconds = config.auto_refresh_seconds ?? 30;
+  const notifyOnNewMail = config.notify_on_new_mail ?? true;
+
+  useEffect(() => {
+    if (inTauri && hasToken && notifyOnNewMail) {
+      void ensureNotificationPermission();
+    }
+  }, [inTauri, hasToken, notifyOnNewMail]);
 
   useEffect(() => {
     if (!inTauri || !hasToken || autoRefreshSeconds <= 0) {
@@ -237,7 +265,7 @@ export function App() {
     }
 
     const pollId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (notifyOnNewMail || document.visibilityState === 'visible') {
         void loadRouted(days, selectedZoneId, { silent: true });
       }
     }, autoRefreshSeconds * 1000);
@@ -259,7 +287,15 @@ export function App() {
       window.removeEventListener('focus', handleResume);
       document.removeEventListener('visibilitychange', handleResume);
     };
-  }, [inTauri, hasToken, autoRefreshSeconds, days, selectedZoneId, loadRouted]);
+  }, [
+    inTauri,
+    hasToken,
+    autoRefreshSeconds,
+    notifyOnNewMail,
+    days,
+    selectedZoneId,
+    loadRouted,
+  ]);
 
   // Keep relative timestamps fresh while idle.
   useEffect(() => {

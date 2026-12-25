@@ -79,6 +79,9 @@ pub struct AppConfig {
     #[serde(default = "default_auto_refresh_seconds")]
     pub auto_refresh_seconds: u32,
 
+    #[serde(default = "default_notify_on_new_mail")]
+    pub notify_on_new_mail: bool,
+
     #[serde(default)]
     pub cached_discovery: Option<AccountDiscovery>,
 }
@@ -89,6 +92,10 @@ fn default_lookback_days() -> u32 {
 
 fn default_auto_refresh_seconds() -> u32 {
     30
+}
+
+fn default_notify_on_new_mail() -> bool {
+    true
 }
 
 impl Default for AppConfig {
@@ -102,6 +109,7 @@ impl Default for AppConfig {
             enabled_zone_ids: Vec::new(),
             default_days: default_lookback_days(),
             auto_refresh_seconds: default_auto_refresh_seconds(),
+            notify_on_new_mail: default_notify_on_new_mail(),
             cached_discovery: None,
         }
     }

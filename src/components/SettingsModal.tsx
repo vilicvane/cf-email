@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 
 import { useI18n, type Locale } from '../i18n';
+import { sendTestDesktopNotification } from '../lib/notify';
 import type {
   AccountDiscovery,
   AppConfig,
@@ -97,6 +99,8 @@ export function SettingsModal({
   const [defaultFromAddress, setDefaultFromAddress] = useState('');
   const [defaultDays, setDefaultDays] = useState(7);
   const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(30);
+  const [notifyOnNewMail, setNotifyOnNewMail] = useState(true);
+  const [notifyFeedback, setNotifyFeedback] = useState<string | null>(null);
   const [enabledZoneIds, setEnabledZoneIds] = useState<string[]>([]);
 
   const [discovery, setDiscovery] = useState<AccountDiscovery | null>(null);
@@ -126,6 +130,8 @@ export function SettingsModal({
     setDefaultFromAddress(config.default_from_address ?? '');
     setDefaultDays(config.default_days || 7);
     setAutoRefreshSeconds(config.auto_refresh_seconds ?? 30);
+    setNotifyOnNewMail(config.notify_on_new_mail ?? true);
+    setNotifyFeedback(null);
     setEnabledZoneIds(config.enabled_zone_ids ?? []);
     setDiscovery(config.cached_discovery ?? null);
     setFeedback(null);
@@ -282,6 +288,7 @@ export function SettingsModal({
         enabled_zone_ids: enabledZoneIds,
         default_days: defaultDays,
         auto_refresh_seconds: autoRefreshSeconds,
+        notify_on_new_mail: notifyOnNewMail,
       });
 
       if (apiToken.trim() && !clearToken) {
@@ -1007,6 +1014,49 @@ export function SettingsModal({
                     <p className="mt-1.5 text-[11px] leading-relaxed text-stone-400">
                       {t('autoRefreshHint')}
                     </p>
+                  </div>
+
+                  <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <label className="flex cursor-pointer items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={notifyOnNewMail}
+                          onChange={(e) => {
+                            setNotifyOnNewMail(e.target.checked);
+                            setNotifyFeedback(null);
+                          }}
+                          className="mt-0.5 h-4 w-4 rounded accent-orange-600"
+                        />
+                        <div>
+                          <div className="text-xs font-medium text-stone-800">
+                            {t('notifyNewMailLabel')}
+                          </div>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-stone-500">
+                            {t('notifyNewMailDesc')}
+                          </p>
+                        </div>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setNotifyFeedback(null);
+                          const ok = await sendTestDesktopNotification(locale);
+                          if (!ok) {
+                            setNotifyFeedback(t('notifyTestDenied'));
+                          }
+                        }}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-700 transition hover:border-orange-300 hover:text-orange-700"
+                      >
+                        <Bell className="h-3 w-3" />
+                        {t('notifyTestBtn')}
+                      </button>
+                    </div>
+
+                    {notifyFeedback && (
+                      <p className="mt-2 text-[11px] text-rose-700">{notifyFeedback}</p>
+                    )}
                   </div>
                 </div>
               </div>

@@ -47,10 +47,17 @@ pub struct SaveSettingsInput {
 
     #[serde(default = "default_auto_refresh_seconds")]
     pub auto_refresh_seconds: u32,
+
+    #[serde(default = "default_notify_on_new_mail")]
+    pub notify_on_new_mail: bool,
 }
 
 fn default_auto_refresh_seconds() -> u32 {
     30
+}
+
+fn default_notify_on_new_mail() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -211,6 +218,7 @@ pub fn save_settings(
         } else {
             input.auto_refresh_seconds.clamp(10, 3600)
         };
+        config.notify_on_new_mail = input.notify_on_new_mail;
 
         state
             .config_store

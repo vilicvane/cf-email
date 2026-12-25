@@ -141,6 +141,7 @@ fn config_and_sent_history_stores_persist_round_trip() {
         enabled_zone_ids: vec!["z1".to_string()],
         default_days: 14,
         auto_refresh_seconds: 15,
+        notify_on_new_mail: true,
         cached_discovery: None,
     };
 
