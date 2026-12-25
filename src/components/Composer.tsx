@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Bold,
   CheckCircle2,
+  Cloud,
   Code,
   Columns2,
   Eye,
@@ -20,6 +21,7 @@ import {
   Reply,
   RotateCcw,
   Send,
+  Server,
   Trash2,
   X,
 } from 'lucide-react';
@@ -50,6 +52,8 @@ import type {
   ReadFileAttachmentResult,
   SendEmailResult,
   SendMailCommandInput,
+  SendProvider,
+  SmtpConfig,
 } from '../types/mail';
 
 interface ComposerProps {
@@ -58,6 +62,8 @@ interface ComposerProps {
   onResetDraft: () => void;
   discovery: AccountDiscovery | null;
   hasToken: boolean;
+  defaultProvider: SendProvider;
+  smtpConfig: SmtpConfig;
   sending: boolean;
   lastResult: SendEmailResult | null;
   sendError: string | null;
@@ -73,6 +79,8 @@ export function Composer({
   onResetDraft,
   discovery,
   hasToken,
+  defaultProvider,
+  smtpConfig,
   sending,
   lastResult,
   sendError,
@@ -81,6 +89,7 @@ export function Composer({
 }: ComposerProps) {
   const { locale, t } = useI18n();
   const [viewMode, setViewMode] = useState<EditorViewMode>('split');
+  const [activeProvider, setActiveProvider] = useState<SendProvider>(defaultProvider);
   const [showCcBcc, setShowCcBcc] = useState(
     Boolean(draft.ccText || draft.bccText || draft.replyToText),
   );
@@ -91,6 +100,13 @@ export function Composer({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const inlineImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setActiveProvider(defaultProvider);
+  }, [defaultProvider]);
+
+  const hasSmtp = Boolean(smtpConfig.host.trim());
+  const canSendCurrent = activeProvider === 'smtp' ? hasSmtp : hasToken;
 
   useEffect(() => {
     if (draft.ccText || draft.bccText || draft.replyToText) {
@@ -127,6 +143,10 @@ export function Composer({
   }, [discovery]);
 
   const fromDomainWarning = useMemo(() => {
+    if (activeProvider !== 'cloudflare_api') {
+      return null;
+    }
+
     const addr = draft.fromAddress.trim().toLowerCase();
     const at = addr.lastIndexOf('@');
 
@@ -147,7 +167,7 @@ export function Composer({
     }
 
     return t('fromDomainWarn', { domain });
-  }, [draft.fromAddress, sendingDomains, t]);
+  }, [activeProvider, draft.fromAddress, sendingDomains, t]);
 
   const referencedCids = useMemo(
     () => extractReferencedContentIds(draft.markdown),
@@ -435,7 +455,7 @@ export function Composer({
   const handleSubmit = async () => {
     setLocalError(null);
 
-    if (!hasToken) {
+    if (!canSendCurrent) {
       onOpenSettings();
       return;
     }
@@ -504,6 +524,7 @@ export function Composer({
     ];
 
     await onSend({
+      provider_override: activeProvider,
       account_id: null,
       from: draft.fromName.trim()
         ? { address: fromAddress, name: draft.fromName.trim() }
@@ -1138,7 +1159,7 @@ export function Composer({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => {
@@ -1155,18 +1176,77 @@ export function Composer({
             {t('clearDraftBtn')}
           </button>
 
-          <button
-            type="button"
-            disabled={sending || isOverSize}
-            onClick={() => void handleSubmit()}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-orange-600 px-5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-orange-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Send className="h-4 w-4" />
-            <span>{sending ? t('sendingBtn') : t('sendBtn')}</span>
-            <span className="rounded bg-orange-500/70 px-1.5 py-0.5 text-[10px] font-normal text-orange-50">
-              ⌘↵
-            </span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            {hasToken && hasSmtp ? (
+              <div className="inline-flex items-center rounded-lg bg-stone-100 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setActiveProvider('cloudflare_api')}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+                    activeProvider === 'cloudflare_api'
+                      ? 'bg-white text-stone-900 shadow-2xs'
+                      : 'text-stone-500 hover:text-stone-800'
+                  }`}
+                >
+                  <Cloud className="h-3 w-3" />
+                  {t('providerCloudflareShort')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveProvider('smtp')}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+                    activeProvider === 'smtp'
+                      ? 'bg-white text-stone-900 shadow-2xs'
+                      : 'text-stone-500 hover:text-stone-800'
+                  }`}
+                >
+                  <Server className="h-3 w-3" />
+                  {t('providerSmtpShort')}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] text-stone-600 transition hover:border-orange-300 hover:text-stone-900"
+              >
+                {activeProvider === 'smtp' ? (
+                  <Server className="h-3 w-3 text-stone-500" />
+                ) : (
+                  <Cloud className="h-3 w-3 text-stone-500" />
+                )}
+                {canSendCurrent ? (
+                  <span>
+                    {t('sendChannelLabel')}:{' '}
+                    {activeProvider === 'smtp'
+                      ? `${t('providerSmtpShort')} (${smtpConfig.host})`
+                      : t('providerCloudflareShort')}
+                  </span>
+                ) : (
+                  <span className="text-amber-700">{t('providerNotConfiguredHint')}</span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={sending || isOverSize}
+              onClick={() => void handleSubmit()}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-orange-600 px-5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-orange-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+              <span>
+                {sending
+                  ? activeProvider === 'smtp'
+                    ? t('sendingSmtpBtn')
+                    : t('sendingBtn')
+                  : t('sendBtn')}
+              </span>
+              <span className="rounded bg-orange-500/70 px-1.5 py-0.5 text-[10px] font-normal text-orange-50">
+                ⌘↵
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </main>

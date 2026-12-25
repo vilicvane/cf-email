@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-A lightweight desktop mail client built with **Tauri 2 + Rust + React / TypeScript** for domains using **Cloudflare Email Routing** and **Cloudflare Email Service (Email Sending REST API)**.
+A lightweight desktop mail client built with **Tauri 2 + Rust + React / TypeScript** for domains using **Cloudflare Email Routing**, with outbound sending via **Cloudflare Email Service (REST API)** or **SMTP**.
 
 ![CF Email Routed Inbox](docs/screenshot-inbox.png)
 
@@ -15,26 +15,26 @@ A lightweight desktop mail client built with **Tauri 2 + Rust + React / TypeScri
 
 ## Features
 
-1. **Direct Outbound Sending**: Send from any domain onboarded on Cloudflare Email Sending, with automatic discovery of Cloudflare Email Routing rules, catch-all status, and enabled sending subdomains. Supports display names, `To` / `Cc` / `Bcc` / `Reply-To`.
+1. **Direct Outbound Sending (Cloudflare API or SMTP)**: Send via Cloudflare Email Service REST API or any SMTP server (STARTTLS / SSL-TLS / Plain, e.g. Resend, Amazon SES, Gmail, Cloudflare SMTP). Auto-discovers Cloudflare Email Routing rules, catch-all status, and enabled sending subdomains; when both channels are configured, switch between them directly in the composer.
 2. **Reply to Recently Routed Emails (Zero Extra Backend)**: Queries Cloudflare GraphQL Analytics (`emailRoutingAdaptive`, up to 31 days) to list recent routed emails, deduplicates multi-stage Email Worker (`dropped` + `delivered`) events, decodes RFC 2047 headers, and prefills `From`, `To`, `Re:` subject, `In-Reply-To`, and `References` with one click.
 3. **Markdown Composer with Attachments & Inline Images**:
    - Split Markdown editor with live email-safe HTML preview (inline styles compatible with Gmail / Apple Mail / Outlook) and automatic plain-text fallback.
-   - Paste screenshots (`Ctrl+V` / `⌘V`) or drag-and-drop images to embed `cid:` inline images automatically; only images referenced in the Markdown body are attached on send.
+   - Paste screenshots (`Ctrl+V` / `⌘V`) or drag-and-drop images to embed `cid:` inline images automatically; only images referenced in the Markdown body are attached on send (works for both Cloudflare API and SMTP MIME).
    - Native file picker and drag-and-drop attachments with a real-time **25 MiB** encoded payload meter.
 4. **Local History, Keychain Storage & Bilingual UI**:
-   - API tokens are stored in the OS keychain (Windows Credential Manager / macOS Keychain / Linux Secret Service) with `0600` local fallback on headless environments.
+   - API tokens and SMTP passwords are stored in the OS keychain (Windows Credential Manager / macOS Keychain / Linux Secret Service) with `0600` local fallback on headless environments.
    - Sent emails are saved locally for quick threaded follow-ups.
    - Built-in **English / 简体中文** interface switching.
 
-## Cloudflare Prerequisites
+## Prerequisites
 
-1. A domain on Cloudflare with **Email Routing** (inbound) and **Email Service → Email Sending** (outbound) enabled. *(Sending to arbitrary external recipients requires the Workers Paid plan.)*
-2. A Cloudflare **Custom API Token** with:
-   - **Account** → `Email Sending: Edit` *(required for sending)*
-   - **Zone** → `Zone: Read` *(auto-discovers domains and Account ID)*
-   - **Zone** → `Analytics: Read` *(fetches up to 31 days of routing logs)*
-   - **Zone** → `Email Routing Rules: Read` *(optional, auto-completes configured routing addresses)*
-   - Ensure **Account Resources** and **Zone Resources** include your target account and zones.
+- **Cloudflare API Sending**: Enable **Email Service → Email Sending** on your Cloudflare domain *(sending to external recipients requires the Workers Paid plan)* and grant `Account · Email Sending: Edit` on your token.
+- **SMTP Sending**: Configure any SMTP host, port, encryption (`STARTTLS` / `SSL/TLS` / `None`), username, and password in Settings, with built-in connection testing.
+- **Recent Routed Inbox (Cloudflare Email Routing)**: Create a Cloudflare **Custom API Token** with:
+  - **Zone** → `Zone: Read` *(auto-discovers domains and Account ID)*
+  - **Zone** → `Analytics: Read` *(fetches up to 31 days of routing logs)*
+  - **Zone** → `Email Routing Rules: Read` *(optional, auto-completes configured routing addresses)*
+  - Ensure **Account Resources** and **Zone Resources** include your target account and zones.
 
 ## Development & Build
 
@@ -48,6 +48,11 @@ pnpm tauri dev
 # Build distributable installers
 pnpm tauri build
 ```
+
+### Automated Releases (GitHub Actions)
+
+- **CI** (`.github/workflows/ci.yml`): runs Rust tests, Clippy, frontend typecheck, unit tests, and production build on pushes and PRs.
+- **Multi-platform Release** (`.github/workflows/release.yml`): push a `v*` tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to build macOS (Apple Silicon & Intel), Linux (x64), and Windows (x64) installers plus standalone binaries into a Draft GitHub Release, or run it manually via `workflow_dispatch`.
 
 ### Linux System Dependencies (Ubuntu / Debian)
 

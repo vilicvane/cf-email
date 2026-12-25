@@ -1,5 +1,16 @@
 export type TokenStorageBackend = 'none' | 'system_keyring' | 'local_file';
 
+export type SendProvider = 'cloudflare_api' | 'smtp';
+
+export type SmtpSecurity = 'start_tls' | 'tls' | 'none';
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  security: SmtpSecurity;
+  username: string;
+}
+
 export interface ZoneInfo {
   id: string;
   name: string;
@@ -40,6 +51,8 @@ export interface AccountDiscovery {
 }
 
 export interface AppConfig {
+  send_provider: SendProvider;
+  smtp: SmtpConfig;
   account_id_override: string | null;
   default_sender_name: string | null;
   default_from_address: string | null;
@@ -121,11 +134,18 @@ export interface BootstrapState {
   has_token: boolean;
   token_hint: string | null;
   token_storage: TokenStorageBackend;
+  has_smtp_password: boolean;
+  smtp_password_hint: string | null;
+  smtp_password_storage: TokenStorageBackend;
   config: AppConfig;
   sent_history: SentMailRecord[];
 }
 
 export interface SaveSettingsInput {
+  send_provider: SendProvider;
+  smtp: SmtpConfig;
+  smtp_password: string | null;
+  clear_smtp_password: boolean;
   api_token: string | null;
   clear_token: boolean;
   account_id_override: string | null;
@@ -152,6 +172,7 @@ export interface ReadFileAttachmentResult {
 }
 
 export interface SendMailCommandInput {
+  provider_override?: SendProvider | null;
   account_id: string | null;
   from: EmailAddress;
   to: EmailAddress[];

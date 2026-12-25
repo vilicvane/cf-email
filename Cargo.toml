@@ -13,6 +13,7 @@ license = "MIT"
 [workspace.dependencies]
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
+lettre = { version = "0.11", default-features = false, features = ["tokio1", "tokio1-rustls", "aws-lc-rs", "webpki-roots", "smtp-transport", "builder"] }
 mime_guess = "2.0"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }

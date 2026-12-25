@@ -126,6 +126,10 @@ pub fn validate_send_request(req: &SendEmailRequest) -> Result<()> {
         ));
     }
 
+    validate_message_fields(req)
+}
+
+pub fn validate_message_fields(req: &SendEmailRequest) -> Result<()> {
     validate_email_address("From", &req.from)?;
 
     let total_recipients = req.to.len() + req.cc.len() + req.bcc.len();

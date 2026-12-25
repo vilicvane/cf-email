@@ -12,6 +12,7 @@ import type {
   SendMailCommandInput,
   SendMailCommandOutput,
   SentMailRecord,
+  SmtpConfig,
 } from '../types/mail';
 
 export function isTauriRuntime(): boolean {
@@ -24,6 +25,16 @@ export async function getBootstrapState(): Promise<BootstrapState> {
 
 export async function saveSettings(input: SaveSettingsInput): Promise<BootstrapState> {
   return invoke<BootstrapState>('save_settings', { input });
+}
+
+export async function testSmtpConnection(
+  smtp: SmtpConfig,
+  passwordOverride: string | null = null,
+): Promise<void> {
+  return invoke<void>('test_smtp_connection', {
+    smtp,
+    passwordOverride,
+  });
 }
 
 export async function syncCloudflareAccount(

@@ -26,6 +26,9 @@ pub enum CoreError {
         summary: String,
     },
 
+    #[error("SMTP error: {0}")]
+    Smtp(String),
+
     #[error("Validation error: {0}")]
     Validation(String),
 

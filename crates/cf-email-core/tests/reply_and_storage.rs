@@ -4,7 +4,10 @@ use cf_email_core::reply::{
     build_reply_headers, build_reply_preset, normalize_message_id, normalize_reply_subject,
     parse_mailbox,
 };
-use cf_email_core::{AppConfig, ConfigStore, SentHistoryStore, SentMailRecord};
+use cf_email_core::{
+    AppConfig, ConfigStore, SendProvider, SentHistoryStore, SentMailRecord, SmtpConfig,
+    SmtpSecurity,
+};
 use tempfile::tempdir;
 
 #[test]
@@ -125,6 +128,13 @@ fn config_and_sent_history_stores_persist_round_trip() {
     let config_store = ConfigStore::new(dir.path());
 
     let cfg = AppConfig {
+        send_provider: SendProvider::Smtp,
+        smtp: SmtpConfig {
+            host: "smtp.example.com".to_string(),
+            port: 465,
+            security: SmtpSecurity::Tls,
+            username: "mailer@example.com".to_string(),
+        },
         account_id_override: Some("acc-999".to_string()),
         default_sender_name: Some("Alex".to_string()),
         default_from_address: Some("hi@example.com".to_string()),

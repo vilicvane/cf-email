@@ -6,8 +6,61 @@ use serde::{Deserialize, Serialize};
 use crate::cloudflare::types::AccountDiscovery;
 use crate::error::Result;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendProvider {
+    #[default]
+    CloudflareApi,
+    Smtp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmtpSecurity {
+    StartTls,
+    #[default]
+    Tls,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmtpConfig {
+    #[serde(default)]
+    pub host: String,
+
+    #[serde(default = "default_smtp_port")]
+    pub port: u16,
+
+    #[serde(default)]
+    pub security: SmtpSecurity,
+
+    #[serde(default)]
+    pub username: String,
+}
+
+fn default_smtp_port() -> u16 {
+    465
+}
+
+impl Default for SmtpConfig {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: default_smtp_port(),
+            security: SmtpSecurity::Tls,
+            username: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppConfig {
+    #[serde(default)]
+    pub send_provider: SendProvider,
+
+    #[serde(default)]
+    pub smtp: SmtpConfig,
+
     #[serde(default)]
     pub account_id_override: Option<String>,
 
@@ -34,6 +87,8 @@ fn default_lookback_days() -> u32 {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            send_provider: SendProvider::CloudflareApi,
+            smtp: SmtpConfig::default(),
             account_id_override: None,
             default_sender_name: None,
             default_from_address: None,

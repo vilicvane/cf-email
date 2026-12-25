@@ -10,7 +10,9 @@ use cf_email_core::cloudflare::types::{
     RoutedEmailsResponse, SendEmailRequest, SendEmailResult, ZoneRef,
 };
 use cf_email_core::reply::{ReplyPreset, build_reply_preset};
-use cf_email_core::{AppConfig, CloudflareClient, SentMailRecord};
+use cf_email_core::{
+    AppConfig, CloudflareClient, SendProvider, SentMailRecord, SmtpClient, SmtpConfig,
+};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -22,12 +24,19 @@ pub struct BootstrapState {
     pub has_token: bool,
     pub token_hint: Option<String>,
     pub token_storage: TokenStorageBackend,
+    pub has_smtp_password: bool,
+    pub smtp_password_hint: Option<String>,
+    pub smtp_password_storage: TokenStorageBackend,
     pub config: AppConfig,
     pub sent_history: Vec<SentMailRecord>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SaveSettingsInput {
+    pub send_provider: SendProvider,
+    pub smtp: SmtpConfig,
+    pub smtp_password: Option<String>,
+    pub clear_smtp_password: Option<bool>,
     pub api_token: Option<String>,
     pub clear_token: Option<bool>,
     pub account_id_override: Option<String>,
@@ -47,6 +56,9 @@ pub struct ReadFileAttachmentResult {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SendMailCommandInput {
+    #[serde(default)]
+    pub provider_override: Option<SendProvider>,
+
     pub account_id: Option<String>,
     pub from: EmailAddress,
     pub to: Vec<EmailAddress>,
@@ -98,6 +110,10 @@ fn build_bootstrap_state(state: &AppState) -> Result<BootstrapState, String> {
     let has_token = token.is_some();
     let token_hint = token.as_deref().map(TokenStore::format_hint);
 
+    let (smtp_password, smtp_password_storage) = state.token_store.get_smtp_password()?;
+    let has_smtp_password = smtp_password.is_some();
+    let smtp_password_hint = smtp_password.as_deref().map(TokenStore::format_hint);
+
     let config = state
         .config_store
         .load()
@@ -112,6 +128,9 @@ fn build_bootstrap_state(state: &AppState) -> Result<BootstrapState, String> {
         has_token,
         token_hint,
         token_storage,
+        has_smtp_password,
+        smtp_password_hint,
+        smtp_password_storage,
         config,
         sent_history,
     })
@@ -124,7 +143,9 @@ fn require_token(state: &AppState, override_token: Option<String>) -> Result<Str
 
     let (stored, _) = state.token_store.get_token()?;
 
-    stored.ok_or_else(|| "Cloudflare API token is not configured. Please add it in Settings.".to_string())
+    stored.ok_or_else(|| {
+        "Cloudflare API token is not configured. Please add it in Settings.".to_string()
+    })
 }
 
 fn clean_optional(value: Option<String>) -> Option<String> {
@@ -155,11 +176,24 @@ pub fn save_settings(
             state.token_store.set_token(token)?;
         }
 
+        if input.clear_smtp_password.unwrap_or(false) {
+            state.token_store.clear_smtp_password()?;
+        } else if let Some(password) = input.smtp_password.as_deref().filter(|p| !p.is_empty()) {
+            state.token_store.set_smtp_password(password)?;
+        }
+
         let mut config = state
             .config_store
             .load()
             .map_err(|e| format!("Failed to load config: {e}"))?;
 
+        config.send_provider = input.send_provider;
+        config.smtp = SmtpConfig {
+            host: input.smtp.host.trim().to_string(),
+            port: input.smtp.port,
+            security: input.smtp.security,
+            username: input.smtp.username.trim().to_string(),
+        };
         config.account_id_override = clean_optional(input.account_id_override);
         config.default_sender_name = clean_optional(input.default_sender_name);
         config.default_from_address = clean_optional(input.default_from_address);
@@ -173,6 +207,29 @@ pub fn save_settings(
     }
 
     build_bootstrap_state(&state)
+}
+
+#[tauri::command]
+pub async fn test_smtp_connection(
+    state: State<'_, AppState>,
+    smtp: SmtpConfig,
+    password_override: Option<String>,
+) -> Result<(), String> {
+    let password = match password_override.filter(|p| !p.is_empty()) {
+        Some(pw) => Some(pw),
+        None => {
+            let _guard = state
+                .io_lock
+                .lock()
+                .map_err(|_| "Internal lock poisoned".to_string())?;
+
+            let (stored, _) = state.token_store.get_smtp_password()?;
+            stored
+        }
+    };
+
+    let client = SmtpClient::new(smtp, password).map_err(|e| e.to_string())?;
+    client.test_connection().await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -338,25 +395,19 @@ pub async fn send_email(
     state: State<'_, AppState>,
     input: SendMailCommandInput,
 ) -> Result<SendMailCommandOutput, String> {
-    let token = require_token(&state, None)?;
-
-    let account_id = {
+    let config = {
         let _guard = state
             .io_lock
             .lock()
             .map_err(|_| "Internal lock poisoned".to_string())?;
 
-        let config = state
+        state
             .config_store
             .load()
-            .map_err(|e| format!("Failed to load config: {e}"))?;
-
-        clean_optional(input.account_id)
-            .or_else(|| config.effective_account_id())
-            .ok_or_else(|| {
-                "Cloudflare Account ID is missing. Sync your account or set Account ID manually in Settings.".to_string()
-            })?
+            .map_err(|e| format!("Failed to load config: {e}"))?
     };
+
+    let provider = input.provider_override.unwrap_or(config.send_provider);
 
     let attachment_names: Vec<String> = input
         .attachments
@@ -371,24 +422,66 @@ pub async fn send_email(
         .filter(|a| a.disposition == AttachmentDisposition::Inline)
         .count();
 
-    let req = SendEmailRequest {
-        account_id,
-        from: input.from.clone(),
-        to: input.to.clone(),
-        cc: input.cc.clone(),
-        bcc: input.bcc.clone(),
-        reply_to: input.reply_to.clone(),
-        subject: input.subject.clone(),
-        text: input.text.clone(),
-        html: input.html.clone(),
-        attachments: input.attachments,
-        in_reply_to: input.in_reply_to.clone(),
-        references: input.references.clone(),
-        extra_headers: input.extra_headers,
-    };
+    let result = match provider {
+        SendProvider::CloudflareApi => {
+            let token = require_token(&state, None)?;
 
-    let client = CloudflareClient::new(&token).map_err(|e| e.to_string())?;
-    let result = client.send_email(&req).await.map_err(|e| e.to_string())?;
+            let account_id = clean_optional(input.account_id)
+                .or_else(|| config.effective_account_id())
+                .ok_or_else(|| {
+                    "Cloudflare Account ID is missing. Sync your account or set Account ID manually in Settings.".to_string()
+                })?;
+
+            let req = SendEmailRequest {
+                account_id,
+                from: input.from.clone(),
+                to: input.to.clone(),
+                cc: input.cc.clone(),
+                bcc: input.bcc.clone(),
+                reply_to: input.reply_to.clone(),
+                subject: input.subject.clone(),
+                text: input.text.clone(),
+                html: input.html.clone(),
+                attachments: input.attachments,
+                in_reply_to: input.in_reply_to.clone(),
+                references: input.references.clone(),
+                extra_headers: input.extra_headers,
+            };
+
+            let client = CloudflareClient::new(&token).map_err(|e| e.to_string())?;
+            client.send_email(&req).await.map_err(|e| e.to_string())?
+        }
+        SendProvider::Smtp => {
+            let smtp_password = {
+                let _guard = state
+                    .io_lock
+                    .lock()
+                    .map_err(|_| "Internal lock poisoned".to_string())?;
+
+                let (stored, _) = state.token_store.get_smtp_password()?;
+                stored
+            };
+
+            let req = SendEmailRequest {
+                account_id: String::new(),
+                from: input.from.clone(),
+                to: input.to.clone(),
+                cc: input.cc.clone(),
+                bcc: input.bcc.clone(),
+                reply_to: input.reply_to.clone(),
+                subject: input.subject.clone(),
+                text: input.text.clone(),
+                html: input.html.clone(),
+                attachments: input.attachments,
+                in_reply_to: input.in_reply_to.clone(),
+                references: input.references.clone(),
+                extra_headers: input.extra_headers,
+            };
+
+            let client = SmtpClient::new(config.smtp, smtp_password).map_err(|e| e.to_string())?;
+            client.send_email(&req).await.map_err(|e| e.to_string())?
+        }
+    };
 
     let record = SentMailRecord::new(
         input.from,

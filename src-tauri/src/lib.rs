@@ -44,6 +44,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_state,
             commands::save_settings,
+            commands::test_smtp_connection,
             commands::sync_cloudflare_account,
             commands::fetch_routed_emails,
             commands::build_reply_from_routed,

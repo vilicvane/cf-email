@@ -18,6 +18,7 @@ import {
   saveSettings,
   sendEmail,
   syncCloudflareAccount,
+  testSmtpConnection,
 } from './lib/tauri';
 import type {
   AccountDiscovery,
@@ -60,7 +61,18 @@ export function App() {
   const [hasToken, setHasToken] = useState(false);
   const [tokenHint, setTokenHint] = useState<string | null>(null);
   const [tokenStorage, setTokenStorage] = useState<TokenStorageBackend>('none');
+  const [hasSmtpPassword, setHasSmtpPassword] = useState(false);
+  const [smtpPasswordHint, setSmtpPasswordHint] = useState<string | null>(null);
+  const [smtpPasswordStorage, setSmtpPasswordStorage] =
+    useState<TokenStorageBackend>('none');
   const [config, setConfig] = useState<AppConfig>({
+    send_provider: 'cloudflare_api',
+    smtp: {
+      host: '',
+      port: 465,
+      security: 'tls',
+      username: '',
+    },
     account_id_override: null,
     default_sender_name: null,
     default_from_address: null,
@@ -124,6 +136,9 @@ export function App() {
         setHasToken(boot.has_token);
         setTokenHint(boot.token_hint);
         setTokenStorage(boot.token_storage);
+        setHasSmtpPassword(boot.has_smtp_password);
+        setSmtpPasswordHint(boot.smtp_password_hint);
+        setSmtpPasswordStorage(boot.smtp_password_storage);
         setConfig(boot.config);
         setSentHistory(boot.sent_history);
         setDays(boot.config.default_days || 7);
@@ -136,6 +151,8 @@ export function App() {
 
         if (boot.has_token) {
           void loadRouted(boot.config.default_days || 7, null);
+        } else if (boot.config.send_provider === 'smtp' && boot.config.smtp.host.trim()) {
+          setActiveTab('compose');
         } else {
           setSettingsOpen(true);
         }
@@ -252,6 +269,9 @@ export function App() {
     setHasToken(updated.has_token);
     setTokenHint(updated.token_hint);
     setTokenStorage(updated.token_storage);
+    setHasSmtpPassword(updated.has_smtp_password);
+    setSmtpPasswordHint(updated.smtp_password_hint);
+    setSmtpPasswordStorage(updated.smtp_password_storage);
     setConfig(updated.config);
     setDays(updated.config.default_days || 7);
 
@@ -451,6 +471,8 @@ export function App() {
           }}
           discovery={config.cached_discovery}
           hasToken={hasToken}
+          defaultProvider={config.send_provider}
+          smtpConfig={config.smtp}
           sending={sending}
           lastResult={lastSendResult}
           sendError={sendError}
@@ -474,9 +496,13 @@ export function App() {
         hasToken={hasToken}
         tokenHint={tokenHint}
         tokenStorage={tokenStorage}
+        hasSmtpPassword={hasSmtpPassword}
+        smtpPasswordHint={smtpPasswordHint}
+        smtpPasswordStorage={smtpPasswordStorage}
         config={config}
         onSave={handleSaveSettings}
         onSyncAccount={handleSyncAccount}
+        onTestSmtp={testSmtpConnection}
       />
     </div>
   );
