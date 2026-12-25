@@ -52,7 +52,9 @@ pnpm tauri build
 ### Automated Releases (GitHub Actions)
 
 - **CI** (`.github/workflows/ci.yml`): runs Rust tests, Clippy, frontend typecheck, unit tests, and production build on pushes and PRs.
-- **Multi-platform Release** (`.github/workflows/release.yml`): push a `v*` tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to build macOS (Apple Silicon & Intel), Linux (x64), and Windows (x64) installers plus standalone binaries into a Draft GitHub Release, or run it manually via `workflow_dispatch`.
+- **Multi-platform Release** (`.github/workflows/release.yml`): builds macOS (Apple Silicon & Intel), Linux (x64), and Windows (x64 installers + standalone `cf-email-windows-x64.exe`).
+  - Pushing code to `main` (or triggering `workflow_dispatch`) continuously updates a single rolling **`latest`** GitHub Release without creating extra releases.
+  - Pushing a `v*` tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) creates a versioned Draft Release.
 
 ### Linux System Dependencies (Ubuntu / Debian)
 

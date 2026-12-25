@@ -2,36 +2,54 @@ name: Release Build
 
 on:
   push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README*.md'
+      - 'docs/**'
+      - 'LICENSE'
     tags:
       - 'v*'
   workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 permissions:
   contents: write
 
 jobs:
-  build-tauri:
+  build:
     name: Build (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: macOS Apple Silicon
+            slug: macos-arm64
             platform: macos-latest
             args: --target aarch64-apple-darwin
             rust_targets: aarch64-apple-darwin
+            target_dir: target/aarch64-apple-darwin/release
           - label: macOS Intel
+            slug: macos-x64
             platform: macos-latest
             args: --target x86_64-apple-darwin
             rust_targets: x86_64-apple-darwin
+            target_dir: target/x86_64-apple-darwin/release
           - label: Linux x64
+            slug: linux-x64
             platform: ubuntu-22.04
             args: ''
             rust_targets: ''
+            target_dir: target/release
           - label: Windows x64
+            slug: windows-x64
             platform: windows-latest
             args: ''
             rust_targets: ''
+            target_dir: target/release
 
     runs-on: ${{ matrix.platform }}
 
@@ -71,28 +89,105 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and publish draft release (tag)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: tauri-apps/tauri-action@v1
+      - name: Build Tauri bundles
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'CF Email ${{ github.ref_name }}'
-          releaseDraft: true
-          prerelease: false
-          generateReleaseNotes: true
-          uploadPlainBinary: true
-          uploadUpdaterJson: false
-          args: ${{ matrix.args }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: pnpm tauri build ${{ matrix.args }}
 
-      - name: Build and upload workflow artifacts (manual dispatch)
-        if: github.event_name == 'workflow_dispatch'
-        uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Collect release assets (Unix)
+        if: matrix.platform != 'windows-latest'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          mkdir -p release-assets
+          for f in \
+            "${{ matrix.target_dir }}"/bundle/dmg/*.dmg \
+            "${{ matrix.target_dir }}"/bundle/deb/*.deb \
+            "${{ matrix.target_dir }}"/bundle/rpm/*.rpm \
+            "${{ matrix.target_dir }}"/bundle/appimage/*.AppImage; do
+            cp "$f" release-assets/
+          done
+          ls -lh release-assets
+
+      - name: Collect release assets (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Get-ChildItem "${{ matrix.target_dir }}\bundle\msi\*.msi" -ErrorAction SilentlyContinue | Copy-Item -Destination release-assets\
+          Get-ChildItem "${{ matrix.target_dir }}\bundle\nsis\*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination release-assets\
+          Copy-Item "${{ matrix.target_dir }}\cf-email.exe" "release-assets\cf-email-windows-x64.exe"
+          Get-ChildItem release-assets
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
         with:
-          uploadPlainBinary: true
-          uploadWorkflowArtifacts: true
-          uploadUpdaterJson: false
-          args: ${{ matrix.args }}
+          name: assets-${{ matrix.slug }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: assets-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(release-assets/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No release assets found" >&2
+            exit 1
+          fi
+          ls -lh release-assets
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "${files[@]}" --clobber
+            else
+              gh release create "$TAG" "${files[@]}" \
+                --draft \
+                --title "CF Email ${TAG}" \
+                --generate-notes
+            fi
+          else
+            SHORT_SHA="${GITHUB_SHA:0:7}"
+            COMMIT_MSG="$(git log -1 --pretty=%s "${GITHUB_SHA}")"
+            BUILT_AT="$(date -u '+%Y-%m-%d %H:%M UTC')"
+            NOTES="$(printf 'Rolling build from `main` (`%s`: %s).\n\nBuilt at %s.\n\n- **Windows**: `cf-email-windows-x64.exe` (standalone portable) or `.msi` / `-setup.exe` installer\n- **macOS**: `.dmg` for Apple Silicon (`aarch64`) and Intel (`x64`)\n- **Linux**: `.AppImage`, `.deb`, and `.rpm`\n' "$SHORT_SHA" "$COMMIT_MSG" "$BUILT_AT")"
+
+            git tag -f latest "${GITHUB_SHA}"
+            git push -f origin refs/tags/latest
+
+            if gh release view latest >/dev/null 2>&1; then
+              while IFS= read -r existing_asset; do
+                [ -n "$existing_asset" ] && gh release delete-asset latest "$existing_asset" -y
+              done < <(gh release view latest --json assets --jq '.assets[].name')
+
+              gh release upload latest "${files[@]}" --clobber
+              gh release edit latest \
+                --title "CF Email (latest)" \
+                --notes "$NOTES" \
+                --latest
+            else
+              gh release create latest "${files[@]}" \
+                --title "CF Email (latest)" \
+                --notes "$NOTES" \
+                --latest
+            fi
+          fi

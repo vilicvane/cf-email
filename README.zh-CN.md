@@ -52,7 +52,9 @@ pnpm tauri build
 ### GitHub Actions 自动构建
 
 - **CI**（`.github/workflows/ci.yml`）：在每次 `main` 推送与 PR 自动运行 Rust 单测 / Clippy、前端类型检查、单元测试与生产构建。
-- **多平台自动发布**（`.github/workflows/release.yml`）：推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）自动构建 macOS（Apple Silicon / Intel）、Linux x64 与 Windows x64 安装包及单文件可执行程序并生成 Draft Release；也支持在 GitHub Actions 页面手动触发 `workflow_dispatch` 下载构建产物。
+- **多平台自动发布**（`.github/workflows/release.yml`）：构建 macOS（Apple Silicon / Intel）、Linux x64 及 Windows x64（安装包 + 单文件便携版 `cf-email-windows-x64.exe`）。
+  - 每次代码推送到 `main`（或手动触发 `workflow_dispatch`）都会反复更新同一个滚动 **`latest`** Release，避免产生过多版本 Release。
+  - 推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）时仍会创建独立版本号的 Draft Release。
 
 ### Linux 构建依赖（Ubuntu / Debian）
 
