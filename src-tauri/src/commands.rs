@@ -44,6 +44,13 @@ pub struct SaveSettingsInput {
     pub default_from_address: Option<String>,
     pub enabled_zone_ids: Vec<String>,
     pub default_days: u32,
+
+    #[serde(default = "default_auto_refresh_seconds")]
+    pub auto_refresh_seconds: u32,
+}
+
+fn default_auto_refresh_seconds() -> u32 {
+    30
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -199,6 +206,11 @@ pub fn save_settings(
         config.default_from_address = clean_optional(input.default_from_address);
         config.enabled_zone_ids = input.enabled_zone_ids;
         config.default_days = input.default_days.clamp(1, 31);
+        config.auto_refresh_seconds = if input.auto_refresh_seconds == 0 {
+            0
+        } else {
+            input.auto_refresh_seconds.clamp(10, 3600)
+        };
 
         state
             .config_store

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Terminal } from 'lucide-react';
 
 import { Composer } from './components/Composer';
@@ -78,6 +78,7 @@ export function App() {
     default_from_address: null,
     enabled_zone_ids: [],
     default_days: 7,
+    auto_refresh_seconds: 30,
     cached_discovery: null,
   });
 
@@ -86,8 +87,17 @@ export function App() {
   const [routedEmails, setRoutedEmails] = useState<RoutedEmail[]>([]);
   const [routedWarnings, setRoutedWarnings] = useState<string[]>([]);
   const [routedLoading, setRoutedLoading] = useState(false);
+  const [routedSyncingBg, setRoutedSyncingBg] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [newEmailKeys, setNewEmailKeys] = useState<Set<string>>(() => new Set());
+  const [, setTimeTick] = useState(0);
   const [routedError, setRoutedError] = useState<string | null>(null);
   const [selectedRoutedKey, setSelectedRoutedKey] = useState<string | null>(null);
+
+  const inFlightRef = useRef(false);
+  const knownKeysRef = useRef<Set<string>>(new Set());
+  const knownScopeRef = useRef<string | null>(null);
+  const lastSyncedAtRef = useRef<number>(0);
 
   const [sentHistory, setSentHistory] = useState<SentMailRecord[]>([]);
   const [draft, setDraft] = useState<ComposeDraft>(() => createEmptyDraft(null));
@@ -96,9 +106,25 @@ export function App() {
   const [sendError, setSendError] = useState<string | null>(null);
 
   const loadRouted = useCallback(
-    async (lookbackDays: number, zoneFilterId: string | null) => {
-      setRoutedLoading(true);
-      setRoutedError(null);
+    async (
+      lookbackDays: number,
+      zoneFilterId: string | null,
+      options?: { silent?: boolean },
+    ) => {
+      const silent = options?.silent ?? false;
+
+      if (inFlightRef.current) {
+        return;
+      }
+
+      inFlightRef.current = true;
+
+      if (silent) {
+        setRoutedSyncingBg(true);
+      } else {
+        setRoutedLoading(true);
+        setRoutedError(null);
+      }
 
       try {
         const res = await fetchRoutedEmails(
@@ -107,12 +133,44 @@ export function App() {
           200,
         );
 
+        const scopeKey = `${lookbackDays}:${zoneFilterId ?? '*'}`;
+        const nextKeys = res.emails.map(routedEmailKey);
+
+        if (knownScopeRef.current === scopeKey) {
+          const arrived = nextKeys.filter((k) => !knownKeysRef.current.has(k));
+
+          if (arrived.length > 0) {
+            setNewEmailKeys((prev) => {
+              const updated = new Set(prev);
+
+              for (const k of arrived) {
+                updated.add(k);
+              }
+
+              return updated;
+            });
+          }
+        } else {
+          knownScopeRef.current = scopeKey;
+          setNewEmailKeys(new Set());
+        }
+
+        knownKeysRef.current = new Set(nextKeys);
+
+        const syncedNow = Date.now();
+        lastSyncedAtRef.current = syncedNow;
+        setLastSyncedAt(syncedNow);
         setRoutedEmails(res.emails);
         setRoutedWarnings(res.warnings);
+        setRoutedError(null);
       } catch (err) {
-        setRoutedError(err instanceof Error ? err.message : String(err));
+        if (!silent) {
+          setRoutedError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
+        inFlightRef.current = false;
         setRoutedLoading(false);
+        setRoutedSyncingBg(false);
       }
     },
     [],
@@ -170,6 +228,52 @@ export function App() {
     };
   }, [inTauri, loadRouted]);
 
+  // Background auto-refresh polling + instant sync on window focus / visibility return.
+  const autoRefreshSeconds = config.auto_refresh_seconds ?? 30;
+
+  useEffect(() => {
+    if (!inTauri || !hasToken || autoRefreshSeconds <= 0) {
+      return;
+    }
+
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadRouted(days, selectedZoneId, { silent: true });
+      }
+    }, autoRefreshSeconds * 1000);
+
+    const handleResume = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastSyncedAtRef.current >= 5000
+      ) {
+        void loadRouted(days, selectedZoneId, { silent: true });
+      }
+    };
+
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+
+    return () => {
+      window.clearInterval(pollId);
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, [inTauri, hasToken, autoRefreshSeconds, days, selectedZoneId, loadRouted]);
+
+  // Keep relative timestamps fresh while idle.
+  useEffect(() => {
+    if (!inTauri) {
+      return;
+    }
+
+    const tickId = window.setInterval(() => {
+      setTimeTick((n) => n + 1);
+    }, 30_000);
+
+    return () => window.clearInterval(tickId);
+  }, [inTauri]);
+
   const visibleRoutedEmails = useMemo(() => {
     if (!selectedZoneId) {
       return routedEmails;
@@ -192,6 +296,17 @@ export function App() {
 
   const handleReplyRouted = useCallback(
     async (email: RoutedEmail) => {
+      const key = routedEmailKey(email);
+      setNewEmailKeys((prev) => {
+        if (!prev.has(key)) {
+          return prev;
+        }
+
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+
       const preset = await buildReplyFromRouted(email);
 
       setLastSendResult(null);
@@ -431,6 +546,7 @@ export function App() {
         selectedZoneId={selectedZoneId}
         onSelectZoneId={handleSelectZone}
         routedEmails={routedEmails}
+        newRoutedCount={newEmailKeys.size}
         sentCount={sentHistory.length}
         hasActiveDraft={hasActiveDraft}
       />
@@ -439,15 +555,31 @@ export function App() {
         <div className="flex h-full min-w-0 flex-1 overflow-hidden">
           <RoutedList
             emails={visibleRoutedEmails}
+            newEmailKeys={newEmailKeys}
             warnings={routedWarnings}
             loading={routedLoading}
+            syncingBackground={routedSyncingBg}
+            autoRefreshSeconds={autoRefreshSeconds}
+            lastSyncedAt={lastSyncedAt}
             error={routedError}
             hasToken={hasToken}
             days={days}
             onChangeDays={handleChangeDays}
             selectedZoneName={selectedZoneName}
             selectedKey={selectedRoutedEmail ? routedEmailKey(selectedRoutedEmail) : null}
-            onSelectEmail={(email) => setSelectedRoutedKey(routedEmailKey(email))}
+            onSelectEmail={(email) => {
+              const key = routedEmailKey(email);
+              setSelectedRoutedKey(key);
+              setNewEmailKeys((prev) => {
+                if (!prev.has(key)) {
+                  return prev;
+                }
+
+                const next = new Set(prev);
+                next.delete(key);
+                return next;
+              });
+            }}
             onReplyEmail={(email) => void handleReplyRouted(email)}
             onRefresh={() => void loadRouted(days, selectedZoneId)}
             onOpenSettings={() => setSettingsOpen(true)}

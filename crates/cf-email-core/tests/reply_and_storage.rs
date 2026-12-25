@@ -140,6 +140,7 @@ fn config_and_sent_history_stores_persist_round_trip() {
         default_from_address: Some("hi@example.com".to_string()),
         enabled_zone_ids: vec!["z1".to_string()],
         default_days: 14,
+        auto_refresh_seconds: 15,
         cached_discovery: None,
     };
 

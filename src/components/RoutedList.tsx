@@ -14,8 +14,12 @@ import type { RoutedEmail } from '../types/mail';
 
 interface RoutedListProps {
   emails: RoutedEmail[];
+  newEmailKeys: Set<string>;
   warnings: string[];
   loading: boolean;
+  syncingBackground: boolean;
+  autoRefreshSeconds: number;
+  lastSyncedAt: number | null;
   error: string | null;
   hasToken: boolean;
   days: number;
@@ -45,10 +49,24 @@ export function routedEmailKey(email: RoutedEmail): string {
   ].join('|');
 }
 
+function formatIntervalShort(seconds: number, locale: 'en' | 'zh-CN'): string {
+  if (seconds >= 60 && seconds % 60 === 0) {
+    const mins = seconds / 60;
+
+    return locale === 'zh-CN' ? `${mins} 分钟` : `${mins}m`;
+  }
+
+  return locale === 'zh-CN' ? `${seconds} 秒` : `${seconds}s`;
+}
+
 export function RoutedList({
   emails,
+  newEmailKeys,
   warnings,
   loading,
+  syncingBackground,
+  autoRefreshSeconds,
+  lastSyncedAt,
   error,
   hasToken,
   days,
@@ -107,17 +125,50 @@ export function RoutedList({
                 ? t('routedZoneTitle', { zone: selectedZoneName })
                 : t('routedAllTitle')}
             </h1>
-            <p className="text-[11px] text-stone-400">{t('routedSubtitle')}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-400">
+              {hasToken && autoRefreshSeconds > 0 ? (
+                <>
+                  <span
+                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                      syncingBackground || loading
+                        ? 'animate-pulse bg-orange-500'
+                        : 'bg-emerald-500'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {syncingBackground
+                      ? t('autoRefreshSyncing')
+                      : t('autoRefreshStatus', {
+                          interval: formatIntervalShort(autoRefreshSeconds, locale),
+                          updated: lastSyncedAt
+                            ? t('updatedTimeLabel', {
+                                time: formatRelativeTime(
+                                  new Date(lastSyncedAt).toISOString(),
+                                  locale,
+                                ),
+                              })
+                            : t('routedSubtitle'),
+                        })}
+                  </span>
+                </>
+              ) : (
+                <span className="truncate">
+                  {hasToken ? t('autoRefreshManual') : t('routedSubtitle')}
+                </span>
+              )}
+            </p>
           </div>
 
           <button
             type="button"
             onClick={onRefresh}
-            disabled={loading || !hasToken}
+            disabled={loading || syncingBackground || !hasToken}
             title={t('refreshRoutedTitle')}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-stone-200 text-stone-600 transition hover:bg-stone-50 hover:text-stone-900 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading || syncingBackground ? 'animate-spin' : ''}`}
+            />
           </button>
         </div>
 
@@ -256,8 +307,11 @@ export function RoutedList({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-semibold text-stone-900">
-                    {email.from || t('unknownSender')}
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-stone-900">
+                    {newEmailKeys.has(key) && (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500" />
+                    )}
+                    <span className="truncate">{email.from || t('unknownSender')}</span>
                   </span>
                   <span className="shrink-0 text-[11px] text-stone-400 tabular-nums">
                     {formatRelativeTime(email.datetime, locale)}

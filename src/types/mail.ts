@@ -58,6 +58,7 @@ export interface AppConfig {
   default_from_address: string | null;
   enabled_zone_ids: string[];
   default_days: number;
+  auto_refresh_seconds: number;
   cached_discovery: AccountDiscovery | null;
 }
 
@@ -153,6 +154,7 @@ export interface SaveSettingsInput {
   default_from_address: string | null;
   enabled_zone_ids: string[];
   default_days: number;
+  auto_refresh_seconds: number;
 }
 
 export interface ReplyPreset {

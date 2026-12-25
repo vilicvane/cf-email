@@ -96,6 +96,7 @@ export function SettingsModal({
   const [defaultSenderName, setDefaultSenderName] = useState('');
   const [defaultFromAddress, setDefaultFromAddress] = useState('');
   const [defaultDays, setDefaultDays] = useState(7);
+  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(30);
   const [enabledZoneIds, setEnabledZoneIds] = useState<string[]>([]);
 
   const [discovery, setDiscovery] = useState<AccountDiscovery | null>(null);
@@ -124,6 +125,7 @@ export function SettingsModal({
     setDefaultSenderName(config.default_sender_name ?? '');
     setDefaultFromAddress(config.default_from_address ?? '');
     setDefaultDays(config.default_days || 7);
+    setAutoRefreshSeconds(config.auto_refresh_seconds ?? 30);
     setEnabledZoneIds(config.enabled_zone_ids ?? []);
     setDiscovery(config.cached_discovery ?? null);
     setFeedback(null);
@@ -279,6 +281,7 @@ export function SettingsModal({
         default_from_address: defaultFromAddress.trim() || null,
         enabled_zone_ids: enabledZoneIds,
         default_days: defaultDays,
+        auto_refresh_seconds: autoRefreshSeconds,
       });
 
       if (apiToken.trim() && !clearToken) {
@@ -984,6 +987,26 @@ export function SettingsModal({
                         <option value="zh-CN">简体中文</option>
                       </select>
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-stone-700">
+                      {t('autoRefreshLabel')}
+                    </label>
+                    <select
+                      value={autoRefreshSeconds}
+                      onChange={(e) => setAutoRefreshSeconds(Number(e.target.value))}
+                      className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs text-stone-900 focus:border-orange-500 focus:outline-none sm:max-w-xs"
+                    >
+                      <option value={0}>{t('autoRefreshOff')}</option>
+                      <option value={15}>{t('autoRefresh15s')}</option>
+                      <option value={30}>{t('autoRefresh30s')}</option>
+                      <option value={60}>{t('autoRefresh60s')}</option>
+                      <option value={300}>{t('autoRefresh5m')}</option>
+                    </select>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-stone-400">
+                      {t('autoRefreshHint')}
+                    </p>
                   </div>
                 </div>
               </div>

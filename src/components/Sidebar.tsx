@@ -24,6 +24,7 @@ interface SidebarProps {
   selectedZoneId: string | null;
   onSelectZoneId: (zoneId: string | null) => void;
   routedEmails: RoutedEmail[];
+  newRoutedCount: number;
   sentCount: number;
   hasActiveDraft: boolean;
 }
@@ -39,6 +40,7 @@ export function Sidebar({
   selectedZoneId,
   onSelectZoneId,
   routedEmails,
+  newRoutedCount,
   sentCount,
   hasActiveDraft,
 }: SidebarProps) {
@@ -104,7 +106,14 @@ export function Sidebar({
           icon={<Inbox className="h-4 w-4" />}
           label={t('navRouted')}
           active={activeTab === 'routed'}
-          badge={routedEmails.length > 0 ? String(routedEmails.length) : undefined}
+          badge={
+            newRoutedCount > 0
+              ? `+${newRoutedCount}`
+              : routedEmails.length > 0
+                ? String(routedEmails.length)
+                : undefined
+          }
+          highlightBadge={newRoutedCount > 0}
           onClick={() => onSelectTab('routed')}
         />
         <NavItem
@@ -259,11 +268,20 @@ interface NavItemProps {
   label: string;
   active: boolean;
   badge?: string;
+  highlightBadge?: boolean;
   dot?: boolean;
   onClick: () => void;
 }
 
-function NavItem({ icon, label, active, badge, dot, onClick }: NavItemProps) {
+function NavItem({
+  icon,
+  label,
+  active,
+  badge,
+  highlightBadge,
+  dot,
+  onClick,
+}: NavItemProps) {
   return (
     <button
       type="button"
@@ -282,9 +300,11 @@ function NavItem({ icon, label, active, badge, dot, onClick }: NavItemProps) {
       {badge && (
         <span
           className={`ml-auto rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
-            active
-              ? 'bg-orange-100 font-medium text-orange-700'
-              : 'bg-stone-200/80 text-stone-500'
+            highlightBadge
+              ? 'bg-orange-600 font-semibold text-white'
+              : active
+                ? 'bg-orange-100 font-medium text-orange-700'
+                : 'bg-stone-200/80 text-stone-500'
           }`}
         >
           {badge}

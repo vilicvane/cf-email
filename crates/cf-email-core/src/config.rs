@@ -76,12 +76,19 @@ pub struct AppConfig {
     #[serde(default = "default_lookback_days")]
     pub default_days: u32,
 
+    #[serde(default = "default_auto_refresh_seconds")]
+    pub auto_refresh_seconds: u32,
+
     #[serde(default)]
     pub cached_discovery: Option<AccountDiscovery>,
 }
 
 fn default_lookback_days() -> u32 {
     7
+}
+
+fn default_auto_refresh_seconds() -> u32 {
+    30
 }
 
 impl Default for AppConfig {
@@ -94,6 +101,7 @@ impl Default for AppConfig {
             default_from_address: None,
             enabled_zone_ids: Vec::new(),
             default_days: default_lookback_days(),
+            auto_refresh_seconds: default_auto_refresh_seconds(),
             cached_discovery: None,
         }
     }
